@@ -8,6 +8,7 @@ members = [
   "crates/maxwell-runner",
   "crates/maxwell-libtest",
   "crates/maxwell-cli",
+  "crates/maxwell-example",
   "crates/maxwell-prop",
   "crates/maxwell-prop-macros",
   "crates/maxwell-prop-derive",

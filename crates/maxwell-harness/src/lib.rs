@@ -43,9 +43,9 @@ impl IntoTestResult for () {
     }
 }
 
-impl<E: std::fmt::Debug> IntoTestResult for Result<(), E> {
+impl<E: std::fmt::Debug + std::fmt::Display> IntoTestResult for Result<(), E> {
     fn into_test_result(self) -> Result<(), String> {
-        self.map_err(|error| format!("test returned an error: {error:#?}"))
+        self.map_err(|error| format!("test returned an error:\n{error}"))
     }
 }
 

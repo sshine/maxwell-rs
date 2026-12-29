@@ -1,0 +1,12 @@
+[package]
+name = "maxwell-example"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+harness = false
+
+[dev-dependencies]
+maxwell = { path = "../maxwell" }

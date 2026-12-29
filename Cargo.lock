@@ -59,6 +59,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "maxwell-example"
+version = "0.1.0"
+dependencies = [
+ "maxwell",
+]
+
+[[package]]
 name = "maxwell-golden"
 version = "0.1.0"
 
