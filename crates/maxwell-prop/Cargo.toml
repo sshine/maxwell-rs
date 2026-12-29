@@ -6,10 +6,11 @@ license.workspace = true
 rust-version.workspace = true
 
 [features]
-default = ["validity"]
+default = []
 validity = ["dep:maxwell-prop-derive"]
 derive = ["validity"]
 
 [dependencies]
 maxwell-core = { path = "../maxwell-core" }
+maxwell-prop-macros = { path = "../maxwell-prop-macros" }
 maxwell-prop-derive = { path = "../maxwell-prop-derive", optional = true }

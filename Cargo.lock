@@ -93,10 +93,20 @@ version = "0.1.0"
 dependencies = [
  "maxwell-core",
  "maxwell-prop-derive",
+ "maxwell-prop-macros",
 ]
 
 [[package]]
 name = "maxwell-prop-derive"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "maxwell-prop-macros"
 version = "0.1.0"
 dependencies = [
  "proc-macro2",

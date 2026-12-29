@@ -9,6 +9,7 @@ members = [
   "crates/maxwell-libtest",
   "crates/maxwell-cli",
   "crates/maxwell-prop",
+  "crates/maxwell-prop-macros",
   "crates/maxwell-prop-derive",
   "crates/maxwell-golden",
   "crates/maxwell-spec",
