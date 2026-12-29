@@ -77,6 +77,9 @@
 //! The crate still has no required third-party dependencies.
 
 #![forbid(unsafe_code)]
+// Generator closures and shrink trees are intentionally explicit; failures
+// carry rich structured reports and are returned by value.
+#![allow(clippy::type_complexity, clippy::result_large_err)]
 
 extern crate self as maxwell_prop;
 

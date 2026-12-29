@@ -11,7 +11,7 @@ fn macro_desired_experience() {
             range::linear(0usize, 50),
             gen::i32(range::linear(-100, 100)),
         ));
-        maxwell_prop::assert_eq!(reverse(&reverse(&xs)), *xs);
+        maxwell_prop::assert_eq!(reverse(&reverse(xs)), *xs);
     };
     prop.named("reverse twice")
         .check_with(Config::new().with_quiet(true))

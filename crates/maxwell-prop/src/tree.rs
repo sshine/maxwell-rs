@@ -70,14 +70,13 @@ impl<T: 'static> Tree<T> {
     where
         F: FnOnce() -> Vec<Tree<T>> + 'static,
     {
-        let tree = Tree {
+        Tree {
             inner: Rc::new(TreeInner {
                 root,
                 children: OnceCell::new(),
                 thunk: RefCell::new(Some(Box::new(children))),
             }),
-        };
-        tree
+        }
     }
 
     /// The root value.

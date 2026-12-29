@@ -292,7 +292,7 @@ impl<T: Debug + 'static> Gen<T> {
                 let k_for_cont = Rc::clone(&k);
                 let cont: Rc<dyn Fn(Rc<T>) -> Option<Tree<Outcome>>> =
                     Rc::new(move |value: Rc<T>| {
-                        let label = format!("{:?}", &*value);
+                        let label = format!("{value:?}");
                         let inner = k_for_cont(value, size, next_seed)?;
                         Some(prepend_trace(inner, label))
                     });
@@ -442,9 +442,10 @@ impl Config {
     /// Replays a single exact seed and size, typically from a previous
     /// failure's report.
     pub fn replay(seed: Seed, size: Size) -> Config {
-        let mut config = Config::default();
-        config.replay = Some(Replay { seed, size });
-        config
+        Config {
+            replay: Some(Replay { seed, size }),
+            ..Config::default()
+        }
     }
 
     /// Sets an exact replay case on this configuration.
@@ -693,7 +694,7 @@ impl<T> Property<T> {
                 let root = tree.root().clone();
                 record_outcome(&root, &mut distribution, &mut coverage);
                 tests_run += 1;
-                if let Err(_) = root.result {
+                if root.result.is_err() {
                     let (failure, shrinks, trace) = shrink_failure(tree.clone(), &config);
                     let report = Report {
                         test_name: name,

@@ -373,6 +373,7 @@ enum WithItem<'a, C> {
 
 struct ExampleWith<'a, C> {
     meta: ExampleMeta,
+    #[allow(clippy::type_complexity)]
     body: Box<dyn FnOnce(&mut C) -> Result<(), String> + 'a>,
 }
 

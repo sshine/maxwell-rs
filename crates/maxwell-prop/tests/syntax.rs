@@ -26,7 +26,7 @@ fn desired_macro_syntax_without_extra_imports() {
 fn for_all_macro_works_standalone_without_imports() {
     let prop = maxwell_prop::for_all!(gen::i32(range::linear(-10, 10))).and_then(|x: &i32| {
         maxwell_prop::assert_property!(*x >= -10 && *x <= 10);
-        maxwell_prop::prop_assert_eq!(*x * 0, 0);
+        maxwell_prop::prop_assert_eq!(*x + 0, *x);
         maxwell_prop::prop_assert_ne!(*x, 99);
         maxwell_prop::Property::pass()
     });

@@ -86,7 +86,7 @@ impl StateMachine for CounterMachine {
 #[test]
 fn counter_state_machine_passes() {
     let machine = CounterMachine { buggy: false };
-    let prop = machine.property(range::linear(0usize, 20), || CounterSystem::default());
+    let prop = machine.property(range::linear(0usize, 20), CounterSystem::default);
     prop.named("counter")
         .check_with(Config::new().with_quiet(true).with_tests(50))
         .unwrap();
@@ -95,7 +95,7 @@ fn counter_state_machine_passes() {
 #[test]
 fn counter_state_machine_shrinks_to_valid_minimal_sequence() {
     let machine = CounterMachine { buggy: true };
-    let prop = machine.property(range::linear(0usize, 10), || CounterSystem::default());
+    let prop = machine.property(range::linear(0usize, 10), CounterSystem::default);
     let failure = prop
         .named("buggy counter")
         .check_with(
@@ -133,7 +133,7 @@ fn prop_failure(machine: &CounterMachine) -> maxwell_prop::Failure {
         buggy: machine.buggy,
     };
     owned
-        .property(range::linear(0usize, 8), || CounterSystem::default())
+        .property(range::linear(0usize, 8), CounterSystem::default)
         .check_with(
             Config::new()
                 .with_quiet(true)

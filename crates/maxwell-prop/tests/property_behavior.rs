@@ -8,10 +8,6 @@ fn quiet(tests: usize) -> Config {
     Config::new().with_quiet(true).with_tests(tests)
 }
 
-fn reverse(xs: &[i32]) -> Vec<i32> {
-    xs.iter().rev().copied().collect()
-}
-
 #[test]
 fn property_shrinks_integer_failure_to_threshold() {
     let prop = maxwell_prop::prop! {

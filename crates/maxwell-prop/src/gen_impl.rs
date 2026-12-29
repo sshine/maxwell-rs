@@ -480,7 +480,7 @@ fn random_i128_in(seed: &mut Seed, lo: i128, hi: i128) -> i128 {
     if lo >= hi {
         return lo;
     }
-    let span = (hi as i128 - lo as i128 + 1) as u128;
+    let span = (hi - lo + 1) as u128;
     let bits = ((seed.next_u64() as u128) << 64) | (seed.next_u64() as u128);
     lo + (bits % span) as i128
 }
@@ -664,8 +664,6 @@ pub fn float<T: Float>(range: Range<T>) -> Gen<T> {
     Gen::from_fn(move |size, seed| {
         let factor = interpolation_factor(range.scaling(), size);
         let (lower, upper) = if factor <= 0.0 || range.scaling() == Scaling::Constant {
-            (origin, origin)
-        } else if range.scaling() == Scaling::Constant {
             (origin, origin)
         } else {
             let lower = (origin - (origin - min) * factor).max(min);

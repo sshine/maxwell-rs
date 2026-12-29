@@ -68,6 +68,7 @@ impl Seed {
     }
 
     /// Alias for [`Seed::next_u64`].
+    #[allow(clippy::should_implement_trait)]
     pub fn next(&mut self) -> u64 {
         self.next_u64()
     }
