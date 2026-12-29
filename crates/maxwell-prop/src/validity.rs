@@ -98,9 +98,10 @@
 //! Derived generators require the field types to be `Clone` so unchanged
 //! fields can be shared across shrink branches. Generic derives add bounds to
 //! type parameters used by fields (`Validate`, `GenUnchecked`/`GenValid` and
-//! `Clone`). Generated code refers to the crate as `::maxwell_prop`, so a
-//! downstream crate that uses the derives through the `maxwell` facade still
-//! needs a direct `maxwell-prop` dependency for that path to resolve.
+//! `Clone`). Generated code resolves the property crate in the consuming
+//! package: a direct `maxwell-prop` dependency (including a renamed one) is
+//! preferred, and a crate that depends only on the `maxwell` facade gets
+//! `::maxwell::prop`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;

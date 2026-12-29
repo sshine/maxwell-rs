@@ -17,6 +17,29 @@ mod tests {
     use super::*;
     use maxwell::test;
 
+    #[derive(
+        Debug,
+        Clone,
+        PartialEq,
+        maxwell::prop::Validate,
+        maxwell::prop::GenUnchecked,
+        maxwell::prop::GenValid,
+    )]
+    struct Pair {
+        left: u8,
+        right: u8,
+    }
+
+    #[test]
+    fn derived_valid_generator_only_produces_valid_values() {
+        use maxwell::prop::{GenValid, Validate};
+
+        let pair = Pair::gen_valid()
+            .sample(10, maxwell::prop::Seed::from_word(7))
+            .expect("valid generator should produce a value");
+        assert!(pair.validate().is_valid());
+    }
+
     #[test]
     fn reverse_of_empty_is_empty() {
         assert!(reverse::<u8>(&[]).is_empty());

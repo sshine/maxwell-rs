@@ -1,8 +1,8 @@
 //! Derive macros for `maxwell-prop`'s Validity-inspired support.
 //!
-//! The generated code refers to the `maxwell_prop` crate as
-//! `::maxwell_prop`, so users should depend on `maxwell-prop` (or re-export
-//! it under that name). The macros implement:
+//! Generated code resolves the property crate in the consuming package: a
+//! direct `maxwell-prop` dependency is preferred, and a package that depends
+//! only on the `maxwell` facade uses `::maxwell::prop`. The macros implement:
 //!
 //! * [`Validate`](macro@Validate) with field/variant path labels and optional
 //!   `#[validate(skip)]` and `#[validate(rename = "...")]` attributes.
@@ -19,6 +19,7 @@
 
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
+use proc_macro_crate::{FoundCrate, crate_name};
 use quote::{format_ident, quote};
 use syn::visit::Visit;
 use syn::{
@@ -69,6 +70,32 @@ pub fn derive_gen_valid(input: TokenStream) -> TokenStream {
     expand_gen_valid(&input)
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
+}
+
+/// Resolve the path to the property crate in the *consuming* package.
+///
+/// Direct users get their (possibly renamed) `maxwell-prop` dependency.
+/// Users who only depend on the `maxwell` facade get `::maxwell::prop`, which
+/// is the facade's public re-export of the same crate.
+fn prop_path() -> TokenStream2 {
+    match crate_name("maxwell-prop") {
+        // `maxwell-prop` declares `extern crate self as maxwell_prop`, so the
+        // absolute path also works in unit tests and doctests inside the
+        // property crate itself.
+        Ok(FoundCrate::Itself) => quote!(::maxwell_prop),
+        Ok(FoundCrate::Name(name)) => {
+            let ident = format_ident!("{}", name.replace('-', "_"));
+            quote!(::#ident)
+        }
+        Err(_) => match crate_name("maxwell") {
+            Ok(FoundCrate::Itself) => quote!(crate::prop),
+            Ok(FoundCrate::Name(name)) => {
+                let ident = format_ident!("{}", name.replace('-', "_"));
+                quote!(::#ident::prop)
+            }
+            Err(_) => quote!(::maxwell_prop),
+        },
+    }
 }
 
 #[derive(Default)]
@@ -248,8 +275,9 @@ fn add_where_predicate(generics: &mut Generics, predicate: syn::WherePredicate) 
 }
 
 fn validate_struct_body(fields: &Fields, attrs: &[ValidateAttrs]) -> TokenStream2 {
+    let prop = prop_path();
     match fields {
-        Fields::Unit => quote!(::maxwell_prop::validity::Validation::valid()),
+        Fields::Unit => quote!(#prop::validity::Validation::valid()),
         Fields::Named(named) => {
             let mut stmts = Vec::new();
             for (field, attrs) in named.named.iter().zip(attrs) {
@@ -264,10 +292,10 @@ fn validate_struct_body(fields: &Fields, attrs: &[ValidateAttrs]) -> TokenStream
                 });
             }
             if stmts.is_empty() {
-                return quote!(::maxwell_prop::validity::Validation::valid());
+                return quote!(#prop::validity::Validation::valid());
             }
             quote! {
-                let mut validation = ::maxwell_prop::validity::Validation::valid();
+                let mut validation = #prop::validity::Validation::valid();
                 #(#stmts)*
                 validation
             }
@@ -288,10 +316,10 @@ fn validate_struct_body(fields: &Fields, attrs: &[ValidateAttrs]) -> TokenStream
                 });
             }
             if stmts.is_empty() {
-                return quote!(::maxwell_prop::validity::Validation::valid());
+                return quote!(#prop::validity::Validation::valid());
             }
             quote! {
-                let mut validation = ::maxwell_prop::validity::Validation::valid();
+                let mut validation = #prop::validity::Validation::valid();
                 #(#stmts)*
                 validation
             }
@@ -300,6 +328,7 @@ fn validate_struct_body(fields: &Fields, attrs: &[ValidateAttrs]) -> TokenStream
 }
 
 fn validate_enum_body(data: &DataEnum) -> syn::Result<TokenStream2> {
+    let prop = prop_path();
     if data.variants.is_empty() {
         return Ok(quote!(match *self {}));
     }
@@ -313,7 +342,7 @@ fn validate_enum_body(data: &DataEnum) -> syn::Result<TokenStream2> {
                 Fields::Named(_) => quote!(Self::#vident { .. }),
                 Fields::Unnamed(_) => quote!(Self::#vident(..)),
             };
-            arms.push(quote!(#pattern => ::maxwell_prop::validity::Validation::valid()));
+            arms.push(quote!(#pattern => #prop::validity::Validation::valid()));
             continue;
         }
         let field_attrs = parse_field_validate_attrs(&variant.fields)?;
@@ -324,7 +353,7 @@ fn validate_enum_body(data: &DataEnum) -> syn::Result<TokenStream2> {
         let variant_label = format!("variant `{variant_name}`");
         match &variant.fields {
             Fields::Unit => {
-                arms.push(quote!(Self::#vident => ::maxwell_prop::validity::Validation::valid()));
+                arms.push(quote!(Self::#vident => #prop::validity::Validation::valid()));
             }
             Fields::Named(named) => {
                 let mut pattern_fields = Vec::new();
@@ -341,11 +370,11 @@ fn validate_enum_body(data: &DataEnum) -> syn::Result<TokenStream2> {
                     validations.push(quote!(.delve(#label, #ident)));
                 }
                 let inner = quote! {
-                    ::maxwell_prop::validity::Validation::valid() #(#validations)*
+                    #prop::validity::Validation::valid() #(#validations)*
                 };
                 arms.push(quote! {
                     Self::#vident { #(#pattern_fields),* } => {
-                        ::maxwell_prop::validity::Validation::valid()
+                        #prop::validity::Validation::valid()
                             .delve(#variant_label, &(#inner))
                     }
                 });
@@ -369,11 +398,11 @@ fn validate_enum_body(data: &DataEnum) -> syn::Result<TokenStream2> {
                     validations.push(quote!(.delve(#label, #binding)));
                 }
                 let inner = quote! {
-                    ::maxwell_prop::validity::Validation::valid() #(#validations)*
+                    #prop::validity::Validation::valid() #(#validations)*
                 };
                 arms.push(quote! {
                     Self::#vident(#(#pattern_parts),*) => {
-                        ::maxwell_prop::validity::Validation::valid()
+                        #prop::validity::Validation::valid()
                             .delve(#variant_label, &(#inner))
                     }
                 });
@@ -384,6 +413,7 @@ fn validate_enum_body(data: &DataEnum) -> syn::Result<TokenStream2> {
 }
 
 fn expand_validate(input: &DeriveInput) -> syn::Result<TokenStream2> {
+    let prop = prop_path();
     let name = &input.ident;
     let body = match &input.data {
         Data::Struct(data) => {
@@ -399,13 +429,13 @@ fn expand_validate(input: &DeriveInput) -> syn::Result<TokenStream2> {
         }
     };
     let validated_types = validated_field_types(input)?;
-    let bounds = vec![parse_quote!(::maxwell_prop::validity::Validate)];
+    let bounds = vec![parse_quote!(#prop::validity::Validate)];
     let generics = add_type_param_predicates(&input.generics, &validated_types, &bounds, false);
     let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
     Ok(quote! {
         #[automatically_derived]
-        impl #impl_generics ::maxwell_prop::validity::Validate for #name #ty_generics #where_clause {
-            fn validate(&self) -> ::maxwell_prop::validity::Validation {
+        impl #impl_generics #prop::validity::Validate for #name #ty_generics #where_clause {
+            fn validate(&self) -> #prop::validity::Validation {
                 #body
             }
         }
@@ -424,12 +454,13 @@ fn right_nested_pattern(bindings: &[Ident]) -> TokenStream2 {
 }
 
 fn nested_tuple_gen(gens: &[TokenStream2]) -> TokenStream2 {
+    let prop = prop_path();
     if gens.len() == 1 {
         gens[0].clone()
     } else {
         let first = &gens[0];
         let rest = nested_tuple_gen(&gens[1..]);
-        quote!(::maxwell_prop::r#gen::tuple2(#first, #rest))
+        quote!(#prop::r#gen::tuple2(#first, #rest))
     }
 }
 
@@ -437,10 +468,11 @@ fn generate_fields(
     field_gens: Vec<TokenStream2>,
     make: impl Fn(&[Ident]) -> TokenStream2,
 ) -> TokenStream2 {
+    let prop = prop_path();
     let count = field_gens.len();
     if count == 0 {
         let value = make(&[]);
-        return quote!(::maxwell_prop::Gen::constant(#value));
+        return quote!(#prop::Gen::constant(#value));
     }
     let bindings: Vec<Ident> = (0..count)
         .map(|index| format_ident!("__field_{index}"))
@@ -531,8 +563,9 @@ fn enum_gen_expr(
     method: &TokenStream2,
     gen_valid_weights: bool,
 ) -> syn::Result<TokenStream2> {
+    let prop = prop_path();
     if data.variants.is_empty() {
-        return Ok(quote!(::maxwell_prop::Gen::<Self>::choice(
+        return Ok(quote!(#prop::Gen::<Self>::choice(
             ::std::vec::Vec::new()
         )));
     }
@@ -561,17 +594,18 @@ fn enum_gen_expr(
             .zip(variant_gens.iter())
             .map(|(weight, generator)| quote!((#weight, #generator)))
             .collect();
-        Ok(quote!(::maxwell_prop::Gen::frequency(
+        Ok(quote!(#prop::Gen::frequency(
             ::std::vec![#(#weighted),*]
         )))
     } else {
-        Ok(quote!(::maxwell_prop::Gen::choice(
+        Ok(quote!(#prop::Gen::choice(
             ::std::vec![#(#variant_gens),*]
         )))
     }
 }
 
 fn expand_gen_unchecked(input: &DeriveInput) -> syn::Result<TokenStream2> {
+    let prop = prop_path();
     let name = &input.ident;
     let attrs = parse_gen_attrs(&input.attrs, "gen_unchecked")?;
     let body = if let Some(path) = &attrs.from {
@@ -581,7 +615,7 @@ fn expand_gen_unchecked(input: &DeriveInput) -> syn::Result<TokenStream2> {
             Data::Struct(data) => {
                 let gens = field_gen_exprs(
                     &data.fields,
-                    &quote!(::maxwell_prop::validity::GenUnchecked),
+                    &quote!(#prop::validity::GenUnchecked),
                     &quote!(gen_unchecked),
                 );
                 let make = struct_make(name, &data.fields);
@@ -590,7 +624,7 @@ fn expand_gen_unchecked(input: &DeriveInput) -> syn::Result<TokenStream2> {
             Data::Enum(data) => enum_gen_expr(
                 name,
                 data,
-                &quote!(::maxwell_prop::validity::GenUnchecked),
+                &quote!(#prop::validity::GenUnchecked),
                 &quote!(gen_unchecked),
                 false,
             )?,
@@ -607,7 +641,7 @@ fn expand_gen_unchecked(input: &DeriveInput) -> syn::Result<TokenStream2> {
         Vec::new()
     } else {
         vec![
-            parse_quote!(::maxwell_prop::validity::GenUnchecked),
+            parse_quote!(#prop::validity::GenUnchecked),
             parse_quote!(::std::clone::Clone),
         ]
     };
@@ -615,8 +649,8 @@ fn expand_gen_unchecked(input: &DeriveInput) -> syn::Result<TokenStream2> {
     let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
     Ok(quote! {
         #[automatically_derived]
-        impl #impl_generics ::maxwell_prop::validity::GenUnchecked for #name #ty_generics #where_clause {
-            fn gen_unchecked() -> ::maxwell_prop::Gen<Self> {
+        impl #impl_generics #prop::validity::GenUnchecked for #name #ty_generics #where_clause {
+            fn gen_unchecked() -> #prop::Gen<Self> {
                 #body
             }
         }
@@ -624,6 +658,7 @@ fn expand_gen_unchecked(input: &DeriveInput) -> syn::Result<TokenStream2> {
 }
 
 fn expand_gen_valid(input: &DeriveInput) -> syn::Result<TokenStream2> {
+    let prop = prop_path();
     let name = &input.ident;
     let attrs = parse_gen_attrs(&input.attrs, "gen_valid")?;
     let custom = attrs.from.is_some();
@@ -634,7 +669,7 @@ fn expand_gen_valid(input: &DeriveInput) -> syn::Result<TokenStream2> {
             Data::Struct(data) => {
                 let gens = field_gen_exprs(
                     &data.fields,
-                    &quote!(::maxwell_prop::validity::GenValid),
+                    &quote!(#prop::validity::GenValid),
                     &quote!(gen_valid),
                 );
                 let make = struct_make(name, &data.fields);
@@ -643,7 +678,7 @@ fn expand_gen_valid(input: &DeriveInput) -> syn::Result<TokenStream2> {
             Data::Enum(data) => enum_gen_expr(
                 name,
                 data,
-                &quote!(::maxwell_prop::validity::GenValid),
+                &quote!(#prop::validity::GenValid),
                 &quote!(gen_valid),
                 true,
             )?,
@@ -654,14 +689,14 @@ fn expand_gen_valid(input: &DeriveInput) -> syn::Result<TokenStream2> {
                 ));
             }
         };
-        quote!(::maxwell_prop::validity::gen_valid_from(#structural))
+        quote!(#prop::validity::gen_valid_from(#structural))
     };
     let field_types = all_field_types(input);
     let bounds = if custom {
         Vec::new()
     } else {
         vec![
-            parse_quote!(::maxwell_prop::validity::GenValid),
+            parse_quote!(#prop::validity::GenValid),
             parse_quote!(::std::clone::Clone),
         ]
     };
@@ -669,14 +704,14 @@ fn expand_gen_valid(input: &DeriveInput) -> syn::Result<TokenStream2> {
     if !custom {
         add_where_predicate(
             &mut generics,
-            parse_quote!(Self: ::maxwell_prop::validity::Validate),
+            parse_quote!(Self: #prop::validity::Validate),
         );
     }
     let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
     Ok(quote! {
         #[automatically_derived]
-        impl #impl_generics ::maxwell_prop::validity::GenValid for #name #ty_generics #where_clause {
-            fn gen_valid() -> ::maxwell_prop::Gen<Self> {
+        impl #impl_generics #prop::validity::GenValid for #name #ty_generics #where_clause {
+            fn gen_valid() -> #prop::Gen<Self> {
                 #body
             }
         }
