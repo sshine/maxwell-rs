@@ -150,6 +150,8 @@ rendered in deterministic order even though execution is concurrent. Failures
 include captured output and a reproduction command. Invalid UTF-8 and aborted
 or timed-out processes are reported as failed/aborted entries.
 
+![cargo maxwell showing colored, indented test output](docs/screenshot.png)
+
 Design limits: there is no nextest-style filter-expression language, no test
 dependency gating, no live progress bar, and `before_all` fixtures are not
 part of process isolation. Group limits default to one concurrent test per
@@ -376,10 +378,11 @@ The repository uses a dendritic flake: `flake.nix` contains inputs and one `mkFl
 [it]: https://github.com/denful/import-tree
 
 ```sh
-nix develop          # Rust toolchain, rustfmt, clippy, git, jq
+nix develop          # Rust toolchain, rustfmt, clippy, git, jq, just
 nix build            # builds result/bin/cargo-maxwell and runs workspace tests
 nix flake check      # evaluates checks and runs the workspace test check
 nix flake show
+just screenshot      # regenerates docs/screenshot.png with headless Ghostty
 ```
 
 Modules cover systems, the rust-overlay toolchain, a devshell, the
