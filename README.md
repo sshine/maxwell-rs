@@ -383,6 +383,7 @@ nix build            # builds result/bin/cargo-maxwell and runs workspace tests
 nix flake check      # evaluates checks and runs the workspace test check
 nix flake show
 just screenshot      # regenerates docs/screenshot.png with headless Ghostty
+just test-screenshot # checks the screenshot content and 720x480 dimensions
 ```
 
 Modules cover systems, the rust-overlay toolchain, a devshell, the
