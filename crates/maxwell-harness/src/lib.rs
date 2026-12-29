@@ -79,7 +79,9 @@ where
 {
     let started = Instant::now();
     let outcome = catch_unwind(AssertUnwindSafe(body));
-    let duration_ms = started.elapsed().as_millis() as u64;
+    let elapsed = started.elapsed();
+    let duration_ms = elapsed.as_millis() as u64;
+    let duration_us = Some(elapsed.as_micros() as u64);
     let (status, mut message) = match (should_panic, outcome) {
         (false, Ok(Ok(()))) => (Status::Passed, String::new()),
         (false, Ok(Err(message))) => (Status::Failed, message),
@@ -117,6 +119,7 @@ where
         status,
         message,
         duration_ms,
+        duration_us,
         stdout: String::new(),
         stderr: String::new(),
     }

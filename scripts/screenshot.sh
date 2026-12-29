@@ -10,7 +10,7 @@ set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 
-cols=72
+cols=80
 rows=24
 cell_width=10
 cell_height=20

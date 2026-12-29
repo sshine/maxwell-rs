@@ -454,6 +454,14 @@ impl Palette {
     }
 }
 
+const REPORT_WIDTH: usize = 80;
+
+struct TestLine {
+    prefix: String,
+    prefix_width: usize,
+    timing: Option<String>,
+}
+
 fn render_report(outcome: &RunOutcome, options: &RunOptions, compact: bool) {
     let palette = Palette::detect();
     if outcome.results.is_empty() {
@@ -478,7 +486,7 @@ fn render_report(outcome: &RunOutcome, options: &RunOptions, compact: bool) {
         });
     }
 
-    let mut current_binary: Option<String> = None;
+    let mut rendered: Vec<(String, String, Vec<TestLine>)> = Vec::new();
     for ((binary, module), tests) in &groups {
         let all_successful = tests
             .iter()
@@ -486,12 +494,26 @@ fn render_report(outcome: &RunOutcome, options: &RunOptions, compact: bool) {
         if compact && all_successful {
             continue;
         }
-        if current_binary.as_deref() != Some(binary.as_str()) {
+        let lines = tests
+            .iter()
+            .filter(|entry| !(compact && matches!(entry.status, Status::Passed | Status::Skipped)))
+            .map(|entry| prepare_test_line(entry, &palette))
+            .collect();
+        rendered.push((binary.clone(), module.clone(), lines));
+    }
+
+    let column = alignment_column(
+        rendered.iter().flat_map(|(_, _, lines)| lines.iter()),
+        REPORT_WIDTH,
+    );
+    let mut current_binary: Option<&str> = None;
+    for (binary, module, lines) in &rendered {
+        if current_binary != Some(binary.as_str()) {
             if current_binary.is_some() {
                 println!();
             }
             println!("{}", palette.bold(binary));
-            current_binary = Some(binary.clone());
+            current_binary = Some(binary.as_str());
         }
         let module_label = if module.is_empty() {
             "(root)"
@@ -499,11 +521,8 @@ fn render_report(outcome: &RunOutcome, options: &RunOptions, compact: bool) {
             module.as_str()
         };
         println!("  {}", palette.dim(module_label));
-        for entry in tests {
-            if compact && matches!(entry.status, Status::Passed | Status::Skipped) {
-                continue;
-            }
-            println!("    {}", format_test_line(entry, &palette));
+        for line in lines {
+            println!("{}", render_test_line(line, column, REPORT_WIDTH));
         }
     }
 
@@ -525,10 +544,15 @@ fn render_report(outcome: &RunOutcome, options: &RunOptions, compact: bool) {
     if outcome.cancelled > 0 {
         counts.push_str(&format!(", {} cancelled", outcome.cancelled));
     }
+    let total_duration_us = if outcome.duration_us > 0 {
+        outcome.duration_us
+    } else {
+        outcome.duration_ms.saturating_mul(1000)
+    };
     counts.push_str(&format!(
         " ({} total, {})",
         outcome.total(),
-        format_duration_ms(outcome.duration_ms)
+        format_duration_us(total_duration_us)
     ));
     println!("{}: {} - {}", palette.bold("Summary"), verdict, counts);
 
@@ -551,52 +575,119 @@ fn render_report(outcome: &RunOutcome, options: &RunOptions, compact: bool) {
     }
 }
 
-fn format_test_line(entry: &TestResultEntry, palette: &Palette) -> String {
+fn prepare_test_line(entry: &TestResultEntry, palette: &Palette) -> TestLine {
     let name = if entry.test.info.name.is_empty() {
         &entry.test.info.id
     } else {
         &entry.test.info.name
     };
-    match entry.status {
+    let (prefix, timing) = match entry.status {
         Status::Passed => {
-            let mut notes = Vec::new();
+            let mut prefix = format!("    {} {}", palette.green("✓"), name);
             if entry.flaky {
-                notes.push(format!("flaky, {} attempts", entry.attempts));
+                prefix.push_str(&format!(" (flaky, {} attempts)", entry.attempts));
             }
-            notes.push(format_duration_ms(entry.duration_ms));
-            format!("{} {} ({})", palette.green("✓"), name, notes.join(", "))
+            (prefix, Some(entry_duration_us(entry)))
         }
-        Status::Failed => format!(
-            "{} {} ({})",
-            palette.red("✗"),
-            name,
-            format_duration_ms(entry.duration_ms)
+        Status::Failed => (
+            format!("    {} {}", palette.red("✗"), name),
+            Some(entry_duration_us(entry)),
         ),
-        Status::TimedOut => format!(
-            "{} {} [timed out] ({})",
-            palette.red("✗"),
-            name,
-            format_duration_ms(entry.duration_ms)
+        Status::TimedOut => (
+            format!("    {} {} [timed out]", palette.red("✗"), name),
+            Some(entry_duration_us(entry)),
         ),
-        Status::Aborted => format!(
-            "{} {} [aborted] ({})",
-            palette.red("✗"),
-            name,
-            format_duration_ms(entry.duration_ms)
+        Status::Aborted => (
+            format!("    {} {} [aborted]", palette.red("✗"), name),
+            Some(entry_duration_us(entry)),
         ),
         Status::Skipped => {
             if entry.message.is_empty() {
-                format!("{} {} (skipped)", palette.yellow("-"), name)
+                (
+                    format!("    {} {} (skipped)", palette.yellow("-"), name),
+                    None,
+                )
             } else {
-                format!(
-                    "{} {} (skipped: {})",
-                    palette.yellow("-"),
-                    name,
-                    entry.message
+                (
+                    format!(
+                        "    {} {} (skipped: {})",
+                        palette.yellow("-"),
+                        name,
+                        entry.message
+                    ),
+                    None,
                 )
             }
         }
+    };
+    let prefix_width = visible_width(&prefix);
+    TestLine {
+        prefix,
+        prefix_width,
+        timing: timing.map(format_duration_us),
     }
+}
+
+fn entry_duration_us(entry: &TestResultEntry) -> u64 {
+    if entry.duration_us == 0 && entry.duration_ms > 0 {
+        entry.duration_ms.saturating_mul(1000)
+    } else {
+        entry.duration_us
+    }
+}
+
+fn alignment_column<'a>(
+    lines: impl IntoIterator<Item = &'a TestLine>,
+    max_width: usize,
+) -> Option<usize> {
+    let mut max_prefix = 0usize;
+    let mut max_timing = 0usize;
+    let mut any_fitting = false;
+    for line in lines {
+        let Some(timing) = &line.timing else {
+            continue;
+        };
+        let timing_width = visible_width(timing);
+        if line.prefix_width + 1 + timing_width <= max_width {
+            max_prefix = max_prefix.max(line.prefix_width);
+            max_timing = max_timing.max(timing_width);
+            any_fitting = true;
+        }
+    }
+    any_fitting.then(|| (max_prefix + 1).min(max_width.saturating_sub(max_timing)))
+}
+
+fn render_test_line(line: &TestLine, column: Option<usize>, max_width: usize) -> String {
+    let Some(timing) = &line.timing else {
+        return line.prefix.clone();
+    };
+    let timing_width = visible_width(timing);
+    let fits = line.prefix_width + 1 + timing_width <= max_width;
+    let spaces = match column {
+        Some(column) if fits && line.prefix_width < column => column - line.prefix_width,
+        _ => 1,
+    };
+    format!("{}{}{}", line.prefix, " ".repeat(spaces), timing)
+}
+
+fn visible_width(text: &str) -> usize {
+    let mut width = 0usize;
+    let mut chars = text.chars().peekable();
+    while let Some(character) = chars.next() {
+        if character == '\x1b' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                for next in chars.by_ref() {
+                    if ('@'..='~').contains(&next) {
+                        break;
+                    }
+                }
+            }
+        } else {
+            width += 1;
+        }
+    }
+    width
 }
 
 fn render_failure(entry: &TestResultEntry, options: &RunOptions, palette: &Palette) {
@@ -683,11 +774,15 @@ fn shell_quote(text: &str) -> String {
     }
 }
 
-fn format_duration_ms(duration_ms: u64) -> String {
-    if duration_ms >= 1000 {
-        format!("{:.2}s", duration_ms as f64 / 1000.0)
+fn format_duration_us(duration_us: u64) -> String {
+    if duration_us >= 1_000_000 {
+        format!("{:.2}s", duration_us as f64 / 1_000_000.0)
+    } else if duration_us >= 1_000 {
+        format!("{}ms", duration_us / 1_000)
+    } else if duration_us > 0 {
+        format!("{duration_us}µs")
     } else {
-        format!("{duration_ms}ms")
+        "0ms".to_string()
     }
 }
 
@@ -736,6 +831,79 @@ mod tests {
                 assert_eq!(cli.filters, vec!["alpha"]);
             }
             _ => panic!("expected CLI arguments"),
+        }
+    }
+
+    fn entry(name: &str, status: Status, duration_us: u64, message: &str) -> TestResultEntry {
+        let binary = maxwell_runner::TestBinary {
+            package: Some("demo".to_string()),
+            target: "fixture".to_string(),
+            executable: std::path::PathBuf::from("/tmp/fixture"),
+            kind: vec!["test".to_string()],
+            manifest_dir: None,
+        };
+        TestResultEntry {
+            test: maxwell_runner::TestCase {
+                binary,
+                native: true,
+                info: maxwell_core::TestInfo::new(format!("m::{name}"), name, "m"),
+            },
+            status,
+            message: message.to_string(),
+            stdout: String::new(),
+            stderr: String::new(),
+            duration_ms: duration_us / 1000,
+            duration_us,
+            attempts: 1,
+            flaky: false,
+        }
+    }
+
+    #[test]
+    fn formats_sub_millisecond_durations_in_microseconds() {
+        assert_eq!(format_duration_us(0), "0ms");
+        assert_eq!(format_duration_us(1), "1µs");
+        assert_eq!(format_duration_us(999), "999µs");
+        assert_eq!(format_duration_us(1_000), "1ms");
+        assert_eq!(format_duration_us(2_500), "2ms");
+        assert_eq!(format_duration_us(1_250_000), "1.25s");
+    }
+
+    #[test]
+    fn aligns_timings_within_eighty_columns_and_leaves_overflow_unaligned() {
+        let palette = Palette { enabled: false };
+        let long_name =
+            "an_extremely_long_test_name_that_would_push_the_timing_past_eighty_columns";
+        let entries = vec![
+            entry("a", Status::Passed, 2_500, ""),
+            entry("bb", Status::Passed, 350, ""),
+            entry(
+                "skipped_with_a_much_longer_name_than_the_timed_tests",
+                Status::Skipped,
+                0,
+                "pending",
+            ),
+            entry(long_name, Status::Passed, 1_000, ""),
+        ];
+        let lines: Vec<TestLine> = entries
+            .iter()
+            .map(|entry| prepare_test_line(entry, &palette))
+            .collect();
+        let column = alignment_column(lines.iter(), REPORT_WIDTH);
+        let rendered: Vec<String> = lines
+            .iter()
+            .map(|line| render_test_line(line, column, REPORT_WIDTH))
+            .collect();
+
+        assert_eq!(rendered[0], "    ✓ a  2ms");
+        assert_eq!(rendered[1], "    ✓ bb 350µs");
+        assert_eq!(
+            rendered[2],
+            "    - skipped_with_a_much_longer_name_than_the_timed_tests (skipped: pending)"
+        );
+        assert_eq!(rendered[3], format!("    ✓ {long_name} 1ms"));
+        for line in &rendered[..3] {
+            assert!(visible_width(line) <= REPORT_WIDTH, "{line}");
         }
     }
 }

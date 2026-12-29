@@ -109,7 +109,7 @@ check_eq "rendered file has a PNG signature" "$magic" '89504e470d0a1a0a'
 mapfile -t dims < <(od -An -tu1 -j16 -N8 "$out" | tr -s ' ' '\n' | sed '/^$/d')
 width=$(((dims[0] << 24) | (dims[1] << 16) | (dims[2] << 8) | dims[3]))
 height=$(((dims[4] << 24) | (dims[5] << 16) | (dims[6] << 8) | dims[7]))
-check_eq "rendered screenshot width fits a README" "$width" 720
+check_eq "rendered screenshot width fits a README" "$width" 800
 check_eq "rendered screenshot height fits a README" "$height" 480
 
 printf '\n%d passed, %d failed\n' "$passed" "$failed"

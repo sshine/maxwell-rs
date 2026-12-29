@@ -93,6 +93,9 @@ pub struct RunReport {
     pub message: String,
     #[serde(default)]
     pub duration_ms: u64,
+    /// Optional finer-grained duration in microseconds.
+    #[serde(default)]
+    pub duration_us: Option<u64>,
     /// Captured stdout when a harness chooses to capture it in-process.
     #[serde(default)]
     pub stdout: String,
@@ -109,6 +112,7 @@ impl RunReport {
             status: Status::Passed,
             message: String::new(),
             duration_ms,
+            duration_us: None,
             stdout: String::new(),
             stderr: String::new(),
         }
@@ -125,6 +129,7 @@ impl RunReport {
             status: Status::Failed,
             message: message.into(),
             duration_ms: 0,
+            duration_us: None,
             stdout: String::new(),
             stderr: String::new(),
         }

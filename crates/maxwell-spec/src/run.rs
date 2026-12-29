@@ -81,8 +81,8 @@ fn collect_infos<'a>(
 }
 
 enum LeafOutcome {
-    Passed { duration_ms: u64 },
-    Failed { message: String, duration_ms: u64 },
+    Passed { duration_us: u64 },
+    Failed { message: String, duration_us: u64 },
     Pending { reason: String },
     FocusedOut,
 }
@@ -103,16 +103,16 @@ fn execute_run<'a>(
     }
     let started = Instant::now();
     let outcome = catch_unwind(AssertUnwindSafe(run));
-    let duration_ms = started.elapsed().as_millis() as u64;
+    let duration_us = started.elapsed().as_micros() as u64;
     match outcome {
-        Ok(Ok(())) => LeafOutcome::Passed { duration_ms },
+        Ok(Ok(())) => LeafOutcome::Passed { duration_us },
         Ok(Err(message)) => LeafOutcome::Failed {
             message,
-            duration_ms,
+            duration_us,
         },
         Err(payload) => LeafOutcome::Failed {
             message: format!("panicked: {}", panic_message(payload)),
-            duration_ms,
+            duration_us,
         },
     }
 }
@@ -124,24 +124,26 @@ fn report_for_example(
     outcome: LeafOutcome,
 ) -> RunReport {
     match outcome {
-        LeafOutcome::Passed { duration_ms } => RunReport {
+        LeafOutcome::Passed { duration_us } => RunReport {
             id: id.to_string(),
             name: full_name.to_string(),
             status: Status::Passed,
             message: String::new(),
-            duration_ms,
+            duration_ms: duration_us / 1000,
+            duration_us: Some(duration_us),
             stdout: String::new(),
             stderr: String::new(),
         },
         LeafOutcome::Failed {
             message,
-            duration_ms,
+            duration_us,
         } => RunReport {
             id: id.to_string(),
             name: full_name.to_string(),
             status: Status::Failed,
             message: format_failure(full_name, meta, &message),
-            duration_ms,
+            duration_ms: duration_us / 1000,
+            duration_us: Some(duration_us),
             stdout: String::new(),
             stderr: String::new(),
         },
@@ -151,6 +153,7 @@ fn report_for_example(
             status: Status::Skipped,
             message: format!("pending: {reason}"),
             duration_ms: 0,
+            duration_us: None,
             stdout: String::new(),
             stderr: String::new(),
         },
@@ -160,6 +163,7 @@ fn report_for_example(
             status: Status::Skipped,
             message: "focused out: another example is focused".to_string(),
             duration_ms: 0,
+            duration_us: None,
             stdout: String::new(),
             stderr: String::new(),
         },

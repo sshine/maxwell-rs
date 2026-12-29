@@ -26,6 +26,7 @@ pub struct TestResultEntry {
     pub stdout: String,
     pub stderr: String,
     pub duration_ms: u64,
+    pub duration_us: u64,
     pub attempts: u32,
     pub flaky: bool,
 }
@@ -39,6 +40,7 @@ impl TestResultEntry {
             stdout: String::new(),
             stderr: String::new(),
             duration_ms: 0,
+            duration_us: 0,
             attempts: 0,
             flaky: false,
         }
@@ -91,6 +93,7 @@ pub struct RunOutcome {
     pub cancelled: usize,
     pub fail_fast_triggered: bool,
     pub duration_ms: u64,
+    pub duration_us: u64,
 }
 
 impl RunOutcome {
@@ -257,6 +260,7 @@ pub fn run_suites(suites: &[TestSuite], options: &RunOptions) -> RunOutcome {
                     stdout: String::new(),
                     stderr: String::new(),
                     duration_ms: 0,
+                    duration_us: 0,
                     attempts: 0,
                     flaky: false,
                 })
@@ -264,11 +268,13 @@ pub fn run_suites(suites: &[TestSuite], options: &RunOptions) -> RunOutcome {
         })
         .collect();
 
+    let elapsed = started.elapsed();
     RunOutcome {
         results: finished,
         cancelled,
         fail_fast_triggered,
-        duration_ms: started.elapsed().as_millis() as u64,
+        duration_ms: elapsed.as_millis() as u64,
+        duration_us: elapsed.as_micros() as u64,
     }
 }
 
@@ -355,11 +361,13 @@ fn find_runnable(state: &QueueState, jobs: &[Job], group_limit: usize) -> Option
 fn run_with_retries(case: &TestCase, options: &RunOptions) -> TestResultEntry {
     let max_attempts = options.retries.saturating_add(1).max(1);
     let mut attempts = 0u32;
-    let mut total_duration = 0u64;
+    let mut total_duration_ms = 0u64;
+    let mut total_duration_us = 0u64;
     loop {
         attempts += 1;
         let attempt = execute::execute_attempt(case, options);
-        total_duration = total_duration.saturating_add(attempt.duration_ms);
+        total_duration_ms = total_duration_ms.saturating_add(attempt.duration_ms);
+        total_duration_us = total_duration_us.saturating_add(attempt.duration_us);
         let retryable = is_failure(attempt.status);
         if retryable && attempts < max_attempts {
             continue;
@@ -371,7 +379,8 @@ fn run_with_retries(case: &TestCase, options: &RunOptions) -> TestResultEntry {
             message: attempt.message,
             stdout: attempt.stdout,
             stderr: attempt.stderr,
-            duration_ms: total_duration,
+            duration_ms: total_duration_ms,
+            duration_us: total_duration_us,
             attempts,
             flaky,
         };

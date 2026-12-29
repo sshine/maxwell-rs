@@ -19,16 +19,18 @@ pub(crate) struct AttemptResult {
     pub stdout: String,
     pub stderr: String,
     pub duration_ms: u64,
+    pub duration_us: u64,
 }
 
 impl AttemptResult {
-    fn aborted(message: impl Into<String>, duration_ms: u64) -> Self {
+    fn aborted(message: impl Into<String>, duration_ms: u64, duration_us: u64) -> Self {
         Self {
             status: Status::Aborted,
             message: message.into(),
             stdout: String::new(),
             stderr: String::new(),
             duration_ms,
+            duration_us,
         }
     }
 }
@@ -91,6 +93,7 @@ pub(crate) fn execute_attempt(case: &TestCase, options: &RunOptions) -> AttemptR
                     case.binary.executable.display()
                 ),
                 elapsed_ms(started),
+                elapsed_us(started),
             );
         }
     };
@@ -106,7 +109,9 @@ pub(crate) fn execute_attempt(case: &TestCase, options: &RunOptions) -> AttemptR
         .map(|pipe| spawn_reader(pipe, live, StreamKind::Stderr));
 
     let wait_result = wait_for_child(&mut child, started, options.timeout);
-    let duration_ms = elapsed_ms(started);
+    let duration = started.elapsed();
+    let duration_ms = duration.as_millis() as u64;
+    let duration_us = duration.as_micros() as u64;
     let stdout = join_reader(stdout_handle);
     let stderr = join_reader(stderr_handle);
 
@@ -122,6 +127,7 @@ pub(crate) fn execute_attempt(case: &TestCase, options: &RunOptions) -> AttemptR
                 stdout,
                 stderr,
                 duration_ms,
+                duration_us,
             }
         }
         WaitResult::WaitFailed(error) => {
@@ -134,6 +140,7 @@ pub(crate) fn execute_attempt(case: &TestCase, options: &RunOptions) -> AttemptR
                 stdout,
                 stderr,
                 duration_ms,
+                duration_us,
             }
         }
         WaitResult::Exited(status) if case.native => {
@@ -144,11 +151,14 @@ pub(crate) fn execute_attempt(case: &TestCase, options: &RunOptions) -> AttemptR
                 stdout,
                 stderr,
                 duration_ms,
+                duration_us,
             );
             let _ = fs::remove_file(&report_path);
             outcome
         }
-        WaitResult::Exited(status) => finish_legacy(status, stdout, stderr, duration_ms),
+        WaitResult::Exited(status) => {
+            finish_legacy(status, stdout, stderr, duration_ms, duration_us)
+        }
     }
 }
 
@@ -159,6 +169,7 @@ fn finish_native(
     stdout: String,
     stderr: String,
     duration_ms: u64,
+    duration_us: u64,
 ) -> AttemptResult {
     let bytes = match fs::read(report_path) {
         Ok(bytes) => bytes,
@@ -173,6 +184,7 @@ fn finish_native(
                 stdout,
                 stderr,
                 duration_ms,
+                duration_us,
             };
         }
         Err(error) => {
@@ -185,6 +197,7 @@ fn finish_native(
                 stdout,
                 stderr,
                 duration_ms,
+                duration_us,
             };
         }
     };
@@ -201,6 +214,7 @@ fn finish_native(
                 stdout,
                 stderr,
                 duration_ms,
+                duration_us,
             };
         }
     };
@@ -214,6 +228,7 @@ fn finish_native(
             stdout,
             stderr,
             duration_ms,
+            duration_us,
         };
     }
 
@@ -223,6 +238,9 @@ fn finish_native(
         stdout: merge_stream(report.stdout, stdout),
         stderr: merge_stream(report.stderr, stderr),
         duration_ms: report.duration_ms,
+        duration_us: report
+            .duration_us
+            .unwrap_or(report.duration_ms.saturating_mul(1000)),
     }
 }
 
@@ -231,6 +249,7 @@ fn finish_legacy(
     stdout: String,
     stderr: String,
     duration_ms: u64,
+    duration_us: u64,
 ) -> AttemptResult {
     if exit_status.success() {
         return AttemptResult {
@@ -239,6 +258,7 @@ fn finish_legacy(
             stdout,
             stderr,
             duration_ms,
+            duration_us,
         };
     }
     let code = exit_status.code();
@@ -254,6 +274,7 @@ fn finish_legacy(
         stdout,
         stderr,
         duration_ms,
+        duration_us,
     }
 }
 
@@ -342,6 +363,10 @@ fn next_report_path() -> PathBuf {
 
 fn elapsed_ms(started: Instant) -> u64 {
     started.elapsed().as_millis() as u64
+}
+
+fn elapsed_us(started: Instant) -> u64 {
+    started.elapsed().as_micros() as u64
 }
 
 fn merge_stream(harness: String, process: String) -> String {
