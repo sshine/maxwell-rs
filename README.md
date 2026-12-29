@@ -234,6 +234,14 @@ matching `checks` derivations.
 `.envrc` contains `use flake` for direnv users. There is intentionally no CI
 workflow yet (no unpinned GitHub Actions are used).
 
+Note on `x86_64-darwin`: `nix/systems.nix` lists all four systems as requested,
+but the current `nixpkgs` unstable channel (27.05pre) has dropped support for
+`x86_64-darwin`. On this Linux host, `nix flake show`, `nix build`, and
+`nix flake check` succeed for the current system; `nix flake show --all-systems`
+reaches `x86_64-darwin` and fails with nixpkgs' "dropped support for
+x86_64-darwin" error (the other three systems evaluate). Supporting Intel macOS
+would require pinning a separate `nixpkgs-26.05-darwin` input for that system.
+
 ## License
 
 Dual-licensed under MIT OR Apache-2.0, as declared in the workspace
