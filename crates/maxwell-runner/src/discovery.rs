@@ -171,7 +171,9 @@ fn parse_cargo_messages(stdout: &str) -> Vec<TestBinary> {
             target: target.name,
             executable: PathBuf::from(executable),
             kind: target.kind,
-            manifest_dir: message.manifest_path.and_then(|path| path.parent().map(Path::to_path_buf)),
+            manifest_dir: message
+                .manifest_path
+                .and_then(|path| path.parent().map(Path::to_path_buf)),
         });
     }
     binaries
@@ -266,10 +268,7 @@ pub fn list_suite(binary: &TestBinary) -> Result<TestSuite, RunnerError> {
 
 /// Configure a test-binary process with the working directory and manifest
 /// environment that `cargo test` would provide for its owning package.
-pub(crate) fn configure_package_command(
-    command: &mut Command,
-    binary: &TestBinary,
-) {
+pub(crate) fn configure_package_command(command: &mut Command, binary: &TestBinary) {
     if let Some(dir) = &binary.manifest_dir {
         command.current_dir(dir);
         command.env("CARGO_MANIFEST_DIR", dir);

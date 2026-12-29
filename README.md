@@ -1,55 +1,53 @@
 # Maxwell
 
 Maxwell is a Rust test framework and property-testing library in the Hedgehog
-tradition, with its own process-per-test runner.
+tradition. It combines one authoring vocabulary with its own process-per-test
+runner:
 
-The project combines:
+- **Hedgehog-style property testing** — explicit generators, integrated
+  shrinking through lazy rose trees, deterministic SplitMix seeds, coverage
+  labels, replayable failures and sequential state machines.
+- **Validity-inspired generation** — explanatory `Validate` checks, unchecked
+  versus valid generators, derives for structural generation pruning, and
+  generic validity laws.
+- **Hspec-style specs** — nested `describe`/`it` trees, per-example fixtures,
+  pending and focused examples, and one harness leaf per example.
+- **Golden tests** — explicit checked-in files, unified diffs, candidate files
+  and a scoped accept workflow.
+- **Tasty-like reporting** — a deterministic tree report from results collected
+  in parallel.
+- **A process-per-test runner** — `cargo maxwell` discovers every test binary in
+  the workspace, lists tests, then runs tests concurrently in isolated child
+  processes with per-test timeouts, retries and concurrency groups.
 
-- **Hedgehog-style property testing** — generated inputs, integrated
-  shrinking, and reproducible failures from a recorded seed.
-- **Validity-inspired generation** — generators and derives that construct only
-  values satisfying an invariant, so properties do not have to discard invalid
-  cases by hand.
-- **Hspec-style specs** — hierarchical specifications whose example names
-  carry a `describe` path (`TestInfo` joins it with ` > `).
-- **Golden tests** — output compared against checked-in golden files, with an
-  explicit accept workflow.
-- **Tasty-like reporting** — structured per-test results rendered by the runner.
-- **A process-per-test runner** — each test can run in its own child process,
-  isolated from other tests and from the runner itself.
+Ordinary libtest tests keep working: the runner adapts them without source
+changes, and Maxwell's native test macro speaks enough of libtest's command
+line for `cargo test` and custom-harness-aware runners.
 
-Much of the framework is still being built. The current workspace contains a
-working shared data model, native test macro, in-binary harness, and
-libtest-compatible mode; the runner, CLI, libtest adapter, property testing,
-validity derives, golden testing, and spec DSL are placeholders at the moment.
-This README distinguishes what works today from what is planned.
+## Workspace
 
-## Workspace crate map
+| Crate | Role |
+| --- | --- |
+| `maxwell` | Facade: test attribute, prelude, `main!()`, and the `prop`, `golden`, `spec` re-exports. |
+| `maxwell-core` | Serialized vocabulary: `TestInfo`, `TestKind`, `Status`, `RunReport`, `ListResponse`, environment names. |
+| `maxwell-macros` | `#[test]` / `#[maxwell::test]` attribute with `ignore`, `should_panic`, `Result` returns and opt-in Tokio async. |
+| `maxwell-harness` | In-binary registry, listing, single-test execution and libtest-compatible CLI. |
+| `maxwell-runner` | Test-binary discovery, filtering, scheduling, process execution, timeouts, retries and groups. |
+| `maxwell-libtest` | Parsing and invocation helpers for legacy libtest binaries. |
+| `maxwell-cli` | The `cargo-maxwell` binary (`cargo maxwell run` / `list`). |
+| `maxwell-prop` | Seeds, trees, ranges, generators, `Property`, macros, coverage, state machines, and the `validity` module. |
+| `maxwell-prop-macros` | Proc-macro implementation of `prop!` and `for_all!`. |
+| `maxwell-prop-derive` | `#[derive(Validate, GenUnchecked, GenValid)]`. |
+| `maxwell-golden` | Golden comparison, diffs, candidates and accept mode. |
+| `maxwell-spec` | Hspec-style builder and `spec!` macro with per-example harness registration. |
+| `maxwell-example` | A library whose unit tests use `[lib] harness = false`, demonstrating replacement of the libtest harness. |
 
-| Crate | Path | Current state |
-| --- | --- | --- |
-| `maxwell` | `crates/maxwell` | Facade crate: re-exports core types, the test attribute, the feature-gated `prop`, `golden`, and `spec` modules, the prelude, and `main!()`. Working. |
-| `maxwell-core` | `crates/maxwell-core` | Shared, serializable vocabulary: `TestInfo`, `TestKind`, `RunReport`, `Status`, `TestResult`, `ListResponse`, `PROTOCOL_VERSION`, and environment-variable names. Working; no scheduling or process code. |
-| `maxwell-macros` | `crates/maxwell-macros` | Procedural `#[test]` / `#[maxwell::test]` attribute. Registers tests with `linkme`, supports `Result` returns, `#[ignore]`, `#[should_panic]`, and opt-in Tokio tests. Working. |
-| `maxwell-harness` | `crates/maxwell-harness` | In-binary half: linker-collected registrations, listing, single-test execution, panic catching, native JSON listing, and libtest-compatible CLI. Working. |
-| `maxwell-runner` | `crates/maxwell-runner` | Process-per-test runner library (discovery, scheduling, execution, reporting). Placeholder; being implemented. |
-| `maxwell-libtest` | `crates/maxwell-libtest` | Dedicated libtest adapter layer. Placeholder. |
-| `maxwell-cli` | `crates/maxwell-cli` | The `cargo-maxwell` binary (a Cargo subcommand). Placeholder: currently prints `maxwell: runner is not implemented yet` and exits 101. |
-| `maxwell-prop` | `crates/maxwell-prop` | Property-testing library and `prop!` / `for_all!` macros. Placeholder: macros expand to `compile_error!`; has `validity`/`derive` features wired for the planned validity layer. |
-| `maxwell-prop-derive` | `crates/maxwell-prop-derive` | Planned validity derives for `maxwell-prop`. Placeholder. |
-| `maxwell-golden` | `crates/maxwell-golden` | Golden-test support and accept workflow. Placeholder. |
-| `maxwell-spec` | `crates/maxwell-spec` | Hspec-style spec builder integrated with the harness. Placeholder. |
+## Native tests
 
-The facade features are `macros`, `prop`, `golden`, `spec` (all default), and
-an optional `tokio` feature for async tests.
-
-## Quick start: native tests
-
-Native Maxwell tests use Cargo's `harness = false` test target and call
-`maxwell::main!()` once:
+A native test target disables Cargo's libtest harness, imports the test
+attribute explicitly, and calls `maxwell::main!()` once:
 
 ```toml
-# Cargo.toml of the crate containing the tests
 [[test]]
 name = "native"
 path = "tests/native.rs"
@@ -57,192 +55,344 @@ harness = false
 ```
 
 ```rust
-// tests/native.rs
-use maxwell::prelude::*;
-use maxwell::test; // explicit import shadows the built-in #[test] attribute
+use maxwell::test;
 
 #[test]
-fn addition_works() {
+fn keeps_the_ordinary_attribute_spelling() {
     assert_eq!(2 + 2, 4);
 }
 
 #[maxwell::test]
-fn fallible_test_works() -> Result<(), String> {
+fn accepts_result() -> Result<(), String> {
     Ok(())
 }
 
 #[maxwell::test]
 #[ignore = "demonstration"]
-fn ignored_test() {}
+fn skipped_for_now() {}
+
+#[maxwell::test]
+#[should_panic(expected = "boom")]
+fn panic_is_expected() {
+    panic!("boom");
+}
 
 maxwell::main!();
 ```
 
 Important details:
 
-- **Import the attribute explicitly.** `use maxwell::test;` shadows Rust's
-  built-in `#[test]` attribute in that module, so existing test source keeps
-  its spelling. A glob import such as `use maxwell::prelude::*;` does not
-  shadow a built-in attribute (and can be ambiguous); keep `use maxwell::test;`
-  alongside the prelude. The explicit path `#[maxwell::test]` always works.
-- **`maxwell::main!()` is required.** Generated registrations reference a
-  linker symbol that only `maxwell::main!()` emits. Omitting `main!()` is a
-  link error, not a silent zero-test run. The macro also defines `fn main()`
-  which calls the harness entry point.
-- **Supported test signatures** are `fn()` and `fn() -> Result<(), E>` where
-  `E: std::fmt::Debug`. With the facade's `tokio` feature, async tests can use
-  `#[maxwell::test(tokio)]`.
-- **Attributes** supported by the Maxwell attribute are `#[ignore]` (optionally
-  with a reason) and `#[should_panic]` (optionally with
-  `expected = "substring"`).
+- **Shadowing needs an explicit import.** `use maxwell::test;` brings a
+  procedural attribute named `test` into the macro namespace and shadows the
+  built-in attribute in that module, so existing `#[test]` spelling keeps
+  working. A glob import such as `use maxwell::prelude::*;` does **not** shadow
+  a built-in attribute; Rust reports an ambiguity. Import `maxwell::test`
+  explicitly in every module that uses bare `#[test]` with the native harness.
+  `#[maxwell::test]` is always unambiguous.
+- **`#[cfg(test)]` still belongs to the compiler.** It gates unit-test modules.
+  To replace the libtest harness for a library target, set `[lib] harness =
+  false` and invoke `maxwell::main!()` once under `#[cfg(test)]`. See
+  `crates/maxwell-example`.
+- **`maxwell::main!()` is required.** Registrations reference a linker symbol
+  emitted only by `main!()`. Forgetting it is a link error rather than a silent
+  zero-test run.
+- **Signatures and attributes.** Tests return `()` or `Result<(), E>` where
+  `E: Debug + Display`. `#[ignore]` and `#[should_panic]` accept their usual
+  forms. With the facade's `tokio` feature, `#[maxwell::test(tokio)] async fn`
+  runs on a Tokio current-thread runtime.
+- **A plain `#[test]` outside an imported module cannot be detected.** If a
+  native target has a module that forgot `use maxwell::test;`, its built-in
+  tests are not registered. Keep the explicit import or use `#[maxwell::test]`.
+  Link guards cannot catch this case.
 
-With `harness = false` and `maxwell::main!()`, the test binary behaves enough
-like a libtest test binary for ordinary Cargo workflows:
+`cargo test` runs native targets through their libtest-compatible CLI, and
+`cargo nextest` can list and invoke them the same way. The native private
+protocol is used by Maxwell's own runner:
 
 ```sh
-cargo test --workspace
-cargo test -p maxwell --test native
+native --maxwell-list
+native --maxwell-run '<module>::<test>' --report ./report.json
 ```
 
-The harness also exposes a native protocol for the future runner:
+## The runner
+
+Build the subcommand with `cargo install --path crates/maxwell-cli` (or use
+`cargo run -p maxwell-cli --`). It is invoked as `cargo maxwell`:
 
 ```sh
-# JSON ListResponse on stdout (protocol version 1)
-./target/debug/deps/native --maxwell-list
-
-# Run one test by id, optionally writing a RunReport JSON file
-./target/debug/deps/native --maxwell-run '<module>::<test>' --report ./report.json
+cargo maxwell list [OPTIONS] [FILTER ...]
+cargo maxwell run  [OPTIONS] [FILTER ...]   # `run` is the default
 ```
 
-`--maxwell-run` exits `0` when the test passes and `1` otherwise; the normal
-libtest-compatible mode exits `0` on success and `101` on failure.
+Discovery runs `cargo test --no-run --message-format=json` and collects every
+test executable. Each binary is listed through `--maxwell-list`; ordinary
+libtest binaries fall back to `--list --format terse`. For every selected test
+the runner starts a fresh process, using package-relative working directories
+and `CARGO_MANIFEST_DIR` just like `cargo test`. Native tests use
+`--maxwell-run` plus a temporary report file; legacy tests use
+`--exact <name> --nocapture`.
 
-### Running tests through `cargo maxwell` (planned)
+Run options include:
 
-The `maxwell-cli` crate builds the `cargo-maxwell` binary, intended to be
-invoked as `cargo maxwell run` / `cargo maxwell list` (or `cargo-maxwell ...`)
-once the runner is implemented. Right now the binary is a placeholder and
-exits with status 101, so use `cargo test` for the time being. The runner work
-in `crates/maxwell-runner` is responsible for discovery and selecting the
-native process-per-test protocol.
+- worker count (`--test-threads`), per-test timeout (`--timeout`), retries
+  (`--retries`, with later passes marked flaky), fail-fast;
+- substring or exact filters, `--ignored` / `--include-ignored`, package
+  selection (`-p`);
+- concurrency groups (`--group-limit`), golden accept (`--accept`) and seed
+  forwarding (`--seed`);
+- compact output (`--compact` / `--hide-successes`) and `--json`.
 
-## Property tests (planned, in progress)
+The terminal report is a tree grouped by binary, module and test. Results are
+rendered in deterministic order even though execution is concurrent. Failures
+include captured output and a reproduction command. Invalid UTF-8 and aborted
+or timed-out processes are reported as failed/aborted entries.
 
-`maxwell-prop` is currently a stub: both `prop!` and `for_all!` expand to
-`compile_error!("maxwell-prop is not implemented yet")`. The agreed design has
-two authoring styles:
+Design limits: there is no nextest-style filter-expression language, no test
+dependency gating, no live progress bar, and `before_all` fixtures are not
+part of process isolation. Group limits default to one concurrent test per
+named group. Doctests remain with `cargo test --doc`.
 
-1. **Macro-free combinators** for composing generators, validity constraints,
-   transformations, and properties directly in Rust.
-2. **`prop!` and `for_all!`** as convenience macros over the same combinators
-   for declaring properties and universally quantified checks.
+## Property testing
 
-The facade re-exports the crate as `maxwell::prop` and exposes `prop` and
-`for_all` through `maxwell::prelude` when the `prop` feature is enabled.
-Concrete signatures and examples will be documented here once the
-implementation lands; do not rely on the placeholder macros yet.
+`maxwell-prop` provides explicit, composable generators with integrated
+shrinking. Generators may be written without macros using `Gen::for_all`,
+`Property::and_then` and `Property::assert`:
 
-### Validity layer (planned)
+```rust
+use maxwell::prop::{Config, Property, r#gen, range};
 
-`maxwell-prop` defines a default `validity` feature that gates the optional
-`maxwell-prop-derive` crate, plus a `derive` feature alias. The intended
-Validity-inspired layer lets types describe an invariant that generation
-respects (and shrinking preserves), rather than generating arbitrary values
-and filtering them. `maxwell-prop-derive` is still a placeholder, so no
-derive API is available yet.
+fn reverse(xs: &[i32]) -> Vec<i32> {
+    xs.iter().rev().copied().collect()
+}
 
-## Golden tests (planned)
+let prop = r#gen::vec(
+        range::linear(0usize, 50),
+        r#gen::i32(range::linear(-50, 50)),
+    )
+    .for_all()
+    .and_then(|xs: &Vec<i32>| {
+        Property::assert(reverse(&reverse(xs)) == *xs, "reverse twice")
+    });
+prop.check_with(Config::new().with_quiet(true)).unwrap();
+```
 
-`maxwell-golden` is a placeholder. The shared environment name
-`MAXWELL_GOLDEN_ACCEPT` already exists in `maxwell_core::env` for an accept
-run; the runner-level flag and the golden comparison/accept API are not
-implemented yet. Other shared environment names reserved in `maxwell-core`
-are `MAXWELL_SEED`, `MAXWELL_TEST_ID`, and `MAXWELL_REPORT_PATH`.
+`prop!` adds Hedgehog-like sequential binding as an optional convenience over
+the same core:
 
-## Spec style (planned)
+```rust
+use maxwell::test;
 
-`maxwell-spec` is a placeholder. The intended Hspec-style API builds a
-hierarchical tree of `describe`/example groups and registers its runnable
-leaves with the harness. `TestInfo` already reserves `TestKind::Spec` and
-documents that spec example names carry their `describe` path separated by
-` > `. The concrete DSL will be documented when the crate is implemented.
+#[test]
+fn reverse_twice() -> Result<(), maxwell::prop::Failure> {
+    maxwell::prop::prop! {
+        let xs = maxwell::prop::for_all!(gen::vec(
+            range::linear(0usize, 100),
+            gen::i32(range::linear(-100, 100)),
+        ));
+        let twice: Vec<i32> = xs.iter().rev().rev().copied().collect();
+        maxwell::prop::assert_eq!(twice, *xs);
+    }
+    .named("reverse twice")
+    .check_with(maxwell::prop::Config::new().with_quiet(true))
+}
+```
 
-## Reporting and the process-per-test runner
+The macro supports top-level sequential `let` bindings and ordinary
+statements/assertions. `for_all!` inside nested control flow is not rewritten;
+use explicit `.and_then(...)` there. Generated bindings are references, and
+property continuations are `'static`, so captures must be owned or `Copy`.
+Inside `prop!`/`for_all!`, `gen` is accepted and rewritten to Rust 2024's
+`r#gen`. Assertions attach source locations, diffs and annotations; failures
+report seed, size, test count, shrink count, labels/coverage, minimal
+counterexample values and a replayable configuration.
 
-`maxwell-core` and `maxwell-harness` already define the wire shape:
+Other features:
 
-- `TestInfo` describes a test without running it (id, hierarchical name,
-  module, file/line, kind, tags, ignored state, panic expectation, group).
-- `RunReport` records the result (`passed`, `failed`, `timed_out`, `aborted`,
-  `skipped`), duration, message, and optional captured output.
-- `ListResponse` is the `--maxwell-list` JSON payload with `protocol: 1`.
-- `--maxwell-run <id> --report <path>` runs exactly one test in the child
-  process and writes a `RunReport` JSON file.
+- `Range::{constant, linear, linear_from, exponential, exponential_from}`;
+  size grows bounds toward their maximum, and integer shrinking moves toward
+  the range's origin.
+- Generators for primitive integers/floats, bool, chars, strings, vectors,
+  options, results, tuples, sets and maps; `filter`, `filter_map`, `flat_map`,
+  `choice`, `frequency`, `recursive`, `prune`, and `shrink_with`.
+- `Config` defaults to 100 tests, 100 discards, 1000 shrink attempts, a
+  five-second shrink timeout and size up to 100. The default seed comes from
+  `MAXWELL_SEED` when the runner sets it (decimal or `0x` hex), otherwise it is
+  the built-in fixed seed. `Config::replay(seed, size)` replays one exact case;
+  set `.with_quiet(true)` in tests that should not print reports to stderr.
+- Sequential `StateMachine` testing via the `StateMachine` trait and
+  `state_machine(...)`: command sequences are generated from the model and
+  replayed through preconditions while shrinking, so invalid sequences are not
+  proposed. Parallel state machines are not implemented.
 
-The planned Tasty-like runner in `maxwell-runner` will discover test binaries,
-list tests without executing them, schedule processes per test (with
-concurrency groups and timeouts), and feed the reports to terminal/JSON
-reporters. `cargo maxwell` will expose that as `run` and `list`. See
-[docs/design.md](docs/design.md) for the layered architecture and rationale,
-and [docs/compatibility.md](docs/compatibility.md) for shadowing and libtest
-compatibility notes.
+Known limits: generated values require `Debug` for counterexample rendering;
+collection/tuple generators require `Clone` for shared shrink branches; the
+counterexample trace lists generated values without local variable names.
+Coverage minima are checked after a successful run. Shrinking is greedy
+depth-first within the configured budgets.
+
+## Validity layer
+
+The `validity` feature (default) adds `maxwell_prop::validity` and the derives
+re-exported as `maxwell_prop::{Validate, GenUnchecked, GenValid}`:
+
+```rust
+use maxwell::prop::{GenValid, Seed, Validate, Validation};
+
+#[derive(Debug, Clone, PartialEq)]
+struct Even(i32);
+
+impl Validate for Even {
+    fn validate(&self) -> Validation {
+        if self.0 % 2 == 0 {
+            Validation::valid()
+        } else {
+            Validation::invalid(format!("{} is not even", self.0))
+        }
+    }
+}
+
+// GenUnchecked: structurally any representable value.
+// GenValid: construct valid values directly, or filter the whole shrink tree.
+impl maxwell::prop::GenUnchecked for Even {
+    fn gen_unchecked() -> maxwell::prop::Gen<Self> {
+        <i32 as maxwell::prop::GenUnchecked>::gen_unchecked().map(|v| Even(*v))
+    }
+}
+
+impl GenValid for Even {
+    fn gen_valid() -> maxwell::prop::Gen<Self> {
+        maxwell::prop::validity::gen_valid_from(Self::gen_unchecked())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, maxwell::prop::Validate,
+         maxwell::prop::GenUnchecked, maxwell::prop::GenValid)]
+struct Row {
+    id: u32,
+    values: Vec<Even>,
+}
+
+let row = Row::gen_valid().sample(10, Seed::from_word(7)).unwrap();
+assert!(row.validate().is_valid());
+```
+
+`Validation` explains failures with paths such as `field \`values\` -> element
+at index 1 -> violated: 3 is not even` and keeps up to 16 violations.
+`GenUnchecked` assumes no user-defined semantic invariant; it cannot construct
+values Rust itself forbids (for example `NonZeroU32(0)`). `GenValid` only emits
+valid roots and prunes invalid shrink branches. For sparse outer invariants,
+supply a direct generator with `#[gen_valid(from = path)]` or a manual
+`GenValid` implementation; derived structural generation filters the whole
+tree afterward.
+
+Derive attributes: `#[validate(skip)]`, `#[validate(rename = "...")]`,
+`#[gen_unchecked(weight = N)]`, `#[gen_valid(weight = N)]`, and
+`#[gen_unchecked(from = path)]` / `#[gen_valid(from = path)]`. Structural
+derives require fields to be `Clone`. Generated code resolves a direct
+`maxwell-prop` dependency or, when only the facade is a dependency,
+`maxwell::prop`.
+
+Generic law helpers include `validity_property::<T>()`,
+`gen_valid_only_produces_valid::<T>()`, `roundtrip`, `inverse_functions` and
+`preserves_validity`. They return properties that can be checked normally.
+
+## Golden tests
+
+```rust
+use maxwell::test;
+
+#[maxwell::test]
+fn greeting_is_stable() -> Result<(), maxwell::golden::GoldenFailure> {
+    maxwell::golden::assert_text("tests/golden/greeting.txt", "hello\n")
+}
+```
+
+- Relative paths resolve against `CARGO_MANIFEST_DIR`.
+- Text comparison is exact bytes unless an opt-in normalizer is supplied
+  (`normalize_crlf`, workspace-path helpers, or a custom function).
+- A missing golden fails and is never created implicitly. A mismatch fails
+  with a unified text diff or an offset/hex dump for bytes, and writes the
+  actual output to `<golden>.new` atomically for inspection.
+- Accept mode is enabled by `cargo maxwell run --accept`, which sets
+  `MAXWELL_GOLDEN_ACCEPT=1`. It creates or atomically overwrites the golden,
+  removes stale candidates, and still reports `Created` or `Updated`.
+- `Golden::new(path)` exposes `.normalize_text(...)`, `.actual_suffix(...)`,
+  `.mode(Mode::{Compare, Accept, ReadOnly})`, `.assert_text(...)` and
+  `.assert_bytes(...)`. `assert_bytes` compares binary data.
+
+Diff output falls back to whole-section replacement when an LCS table would
+exceed four million cells. Atomic writes do not explicitly `fsync`.
+
+## Spec style
+
+`spec!` declares nested Hspec-style groups; each example becomes a separate
+native harness leaf with a `describe` path in its display name:
+
+```rust
+use maxwell::spec::spec;
+
+spec! {
+    describe "A vector stack" {
+        it "starts empty" {
+            let stack: Vec<i32> = Vec::new();
+            assert!(stack.is_empty());
+        }
+        it "pushes and pops" {
+            let mut stack = Vec::new();
+            stack.push(7);
+            assert_eq!(stack.pop(), Some(7));
+        }
+        pending "reports its length" {
+            assert_eq!(vec![1, 2, 3].len(), 3);
+        }
+    }
+}
+
+maxwell::main!();
+```
+
+The builder API (`Spec::describe`, `Spec::describe_with`, `it`, `fit`,
+`pending`, `xit`, `after_each`, `it_should_panic*`, `Spec::check`) additionally
+supports per-group typed `before_each` fixtures: a fresh fixture is made for
+each example, passed by mutable reference, and dropped after teardown hooks.
+Teardown runs even after panics. Pending examples are skipped; if anything is
+focused, other examples are skipped as focused-out. An empty spec fails.
+Examples return `()` or `Result<(), E: Debug>`; panics are captured with the
+example name and location.
+
+Limits: `spec!` covers plain examples, focus, pending and result-returning
+bodies; typed fixtures, `after_each` and should-panic options are builder-only.
+Macro examples record the macro invocation line rather than each declaration.
+`after_each` hooks are shared `Fn` closures taking `&mut Fixture`. There is no
+`before_all` or Gherkin layer. The in-process `Spec::check` renderer is
+separate from the process-per-example native runner.
 
 ## Nix
 
-The repository uses a dendritic (flake-parts + import-tree) flake. `flake.nix`
-contains only inputs and the `mkFlake` call; every `.nix` file under `nix/` is
-a flake-parts module. The inputs are `nixpkgs` (unstable channel tarball),
-`flake-parts`, `import-tree`, and `rust-overlay` (for the Rust toolchain).
-Non-module helper files, if added, belong outside `nix/` (for example in
-`nix-lib/`).
-
-Modules currently under `nix/`:
-
-- `systems.nix` — `x86_64-linux`, `aarch64-linux`, `x86_64-darwin`,
-  `aarch64-darwin`.
-- `nixpkgs.nix` — applies `rust-overlay` to the per-system `pkgs`.
-- `toolchain.nix` — `maxwell.rustToolchain` (stable Rust with `rustfmt` and
-  `clippy`).
-- `devshell.nix` — default devshell with the Rust toolchain, `git`, and `jq`.
-- `packages.nix` — `cargo-maxwell` package (also the default package), built
-  with `rustPlatform.buildRustPackage`, `cargoLock.lockFile = ../Cargo.lock`,
-  and a workspace test check.
-- `checks.nix` — `workspace-tests` and `default` checks, both backed by the
-  package derivation's `cargo test --workspace --locked` check phase.
-
-Common commands:
+The repository uses a dendritic flake: `flake.nix` contains inputs and one
+`mkFlake` call, and every `.nix` file under `nix/` is a flake-parts module
+imported with `import-tree`.
 
 ```sh
-nix develop          # devshell with rustc, cargo, rustfmt, clippy, git, jq
-nix build            # builds result/bin/cargo-maxwell (runs workspace tests)
-nix flake check      # evaluates all systems and runs the workspace test check
-nix flake show       # inspect packages, devShells, and checks
-nix flake lock       # update flake.lock
+nix develop          # Rust toolchain, rustfmt, clippy, git, jq
+nix build            # builds result/bin/cargo-maxwell and runs workspace tests
+nix flake check      # evaluates checks and runs the workspace test check
+nix flake show
 ```
 
-The package build currently targets `maxwell-cli`'s `cargo-maxwell` binary
-(`cargoBuildFlags = [ "--package" "maxwell-cli" "--bin" "cargo-maxwell" ... ]`)
-so extra workspace binaries, if added later, are not installed accidentally.
-`cargo test --workspace --locked` exercises all workspace crates in the check
-phase.
+Modules cover systems, the rust-overlay toolchain, a devshell, the
+`cargo-maxwell` package and checks. The package uses
+`rustPlatform.buildRustPackage` with `cargoLock.lockFile`; the check phase runs
+`cargo test --workspace --locked`.
 
-The devshell includes `rustfmt` and `clippy`, but they are not wired as Nix
-checks yet because the current Rust baseline is not rustfmt-clean and fails
-`clippy -D warnings`; once the Rust sources are formatted/lint-clean, add
-matching `checks` derivations.
+`nix/systems.nix` lists `x86_64-linux`, `aarch64-linux`, `x86_64-darwin` and
+`aarch64-darwin`. The current `nixpkgs` unstable channel no longer supports
+`x86_64-darwin`, so that attribute fails to evaluate on this input; supporting
+Intel macOS would require an additional pinned channel. On Linux,
+`nix flake show`, `nix build`, and `nix flake check` succeed.
 
-`.envrc` contains `use flake` for direnv users. There is intentionally no CI
-workflow yet (no unpinned GitHub Actions are used).
-
-Note on `x86_64-darwin`: `nix/systems.nix` lists all four systems as requested,
-but the current `nixpkgs` unstable channel (27.05pre) has dropped support for
-`x86_64-darwin`. On this Linux host, `nix flake show`, `nix build`, and
-`nix flake check` succeed for the current system; `nix flake show --all-systems`
-reaches `x86_64-darwin` and fails with nixpkgs' "dropped support for
-x86_64-darwin" error (the other three systems evaluate). Supporting Intel macOS
-would require pinning a separate `nixpkgs-26.05-darwin` input for that system.
+`.envrc` contains `use flake` for direnv. There is no CI workflow.
 
 ## License
 
-Dual-licensed under MIT OR Apache-2.0, as declared in the workspace
-`Cargo.toml`.
+Dual-licensed under MIT OR Apache-2.0, as declared in the workspace manifest.

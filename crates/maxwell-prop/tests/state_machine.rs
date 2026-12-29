@@ -1,4 +1,4 @@
-use maxwell_prop::{r#gen, range, Config, Gen, StateMachine};
+use maxwell_prop::{Config, Gen, StateMachine, r#gen, range};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum CounterCommand {
@@ -33,9 +33,7 @@ impl StateMachine for CounterMachine {
         ];
         if *state > 0 {
             let upper = (*state).min(5);
-            choices.push(
-                r#gen::u32(range::linear(1, upper)).map(|n| CounterCommand::Dec(*n)),
-            );
+            choices.push(r#gen::u32(range::linear(1, upper)).map(|n| CounterCommand::Dec(*n)));
         }
         r#gen::choice(choices)
     }

@@ -6,9 +6,7 @@
 //! `cargo nextest`.
 
 use linkme::distributed_slice;
-use maxwell_core::{
-    ListResponse, RunReport, Status, TestId, TestInfo, TestResult,
-};
+use maxwell_core::{ListResponse, RunReport, Status, TestId, TestInfo, TestResult};
 use std::io::Write as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::Instant;
@@ -85,7 +83,10 @@ where
     let (status, mut message) = match (should_panic, outcome) {
         (false, Ok(Ok(()))) => (Status::Passed, String::new()),
         (false, Ok(Err(message))) => (Status::Failed, message),
-        (false, Err(payload)) => (Status::Failed, format!("panicked: {}", panic_message(payload))),
+        (false, Err(payload)) => (
+            Status::Failed,
+            format!("panicked: {}", panic_message(payload)),
+        ),
         (true, Ok(Ok(()))) => (
             Status::Failed,
             "test did not panic, but #[should_panic] was declared".to_string(),
@@ -110,7 +111,15 @@ where
     if status == Status::Failed {
         message.push_str(&format!("\n  at {name}"));
     }
-    RunReport { id: id.to_string(), name: name.to_string(), status, message, duration_ms, stdout: String::new(), stderr: String::new() }
+    RunReport {
+        id: id.to_string(),
+        name: name.to_string(),
+        status,
+        message,
+        duration_ms,
+        stdout: String::new(),
+        stderr: String::new(),
+    }
 }
 
 /// Re-export so generated code can build `TestResult` without depending on
@@ -161,7 +170,9 @@ pub fn run_test(id: &str) -> Result<RunReport, String> {
             return Ok(report);
         }
     }
-    Err(format!("test `{id}` was listed but no registration could run it"))
+    Err(format!(
+        "test `{id}` was listed but no registration could run it"
+    ))
 }
 
 /// Native protocol: write a JSON listing to stdout.
@@ -257,7 +268,9 @@ fn run_libtest_compatible(args: &[String]) -> i32 {
         .collect();
 
     if selected.is_empty() {
-        println!("running 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out");
+        println!(
+            "running 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out"
+        );
         return 0;
     }
 
@@ -324,7 +337,11 @@ fn run_one_native(id: &str, report_path: Option<&str>) -> i32 {
     if !report.message.is_empty() {
         eprintln!("{}", report.message);
     }
-    if report.status == Status::Passed { 0 } else { 1 }
+    if report.status == Status::Passed {
+        0
+    } else {
+        1
+    }
 }
 
 /// Entry point called by `maxwell::main!()`. Parses the small CLI surface
@@ -349,7 +366,8 @@ pub fn harness_main() {
 
 /// Read a report written by `--maxwell-run`, for the runner and tests.
 pub fn read_report(path: &std::path::Path) -> Result<RunReport, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("reading report {}: {e}", path.display()))?;
+    let bytes =
+        std::fs::read(path).map_err(|e| format!("reading report {}: {e}", path.display()))?;
     serde_json::from_slice(&bytes).map_err(|e| format!("parsing report {}: {e}", path.display()))
 }
 

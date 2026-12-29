@@ -14,18 +14,16 @@
 
 extern crate self as maxwell;
 
-pub use maxwell_core::{
-    ListResponse, RunReport, Status, TestInfo, TestKind, TestResult,
-};
+pub use maxwell_core::{ListResponse, RunReport, Status, TestInfo, TestKind, TestResult};
 pub use maxwell_harness::harness_main;
 
 #[cfg(feature = "macros")]
 pub use maxwell_macros::test;
 
-#[cfg(feature = "prop")]
-pub use maxwell_prop as prop;
 #[cfg(feature = "golden")]
 pub use maxwell_golden as golden;
+#[cfg(feature = "prop")]
+pub use maxwell_prop as prop;
 #[cfg(feature = "spec")]
 pub use maxwell_spec as spec;
 
@@ -38,20 +36,19 @@ pub use maxwell_spec as spec;
 pub mod prelude {
     pub use maxwell_core::{Status, TestInfo};
     #[cfg(feature = "prop")]
-    pub use maxwell_prop::{prop, for_all};
+    pub use maxwell_prop::{for_all, prop};
 }
 
 /// Implementation details for generated test wrappers. Not a stable API.
 #[doc(hidden)]
 pub mod __private {
+    #[cfg(feature = "tokio")]
+    pub use crate::block_on_tokio;
     pub use linkme;
     pub use maxwell_core::{RunReport, Status, TestInfo};
     pub use maxwell_harness::{
-        REGISTRATIONS, Registration, IntoTestResult, into_test_result, pass, run_case,
-        run_function,
+        IntoTestResult, REGISTRATIONS, Registration, into_test_result, pass, run_case, run_function,
     };
-    #[cfg(feature = "tokio")]
-    pub use crate::block_on_tokio;
 }
 
 #[cfg(feature = "tokio")]

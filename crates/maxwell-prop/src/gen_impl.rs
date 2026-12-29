@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
 use std::rc::Rc;
 
-use crate::range::{interpolation_factor, Scaling};
+use crate::range::{Scaling, interpolation_factor};
 use crate::tree::Tree;
 use crate::{Range, Seed, Size};
 
@@ -96,8 +96,7 @@ impl<T: 'static> Gen<T> {
     where
         T: Clone,
     {
-        self.run_raw(size, seed)
-            .map(|tree| T::clone(tree.root()))
+        self.run_raw(size, seed).map(|tree| T::clone(tree.root()))
     }
 
     pub(crate) fn run_raw(&self, size: Size, seed: Seed) -> Option<Tree<T>> {
@@ -294,9 +293,7 @@ fn bind_gen_tree<T: 'static, U: 'static>(
         let mut children: Vec<Tree<U>> = tree
             .children()
             .iter()
-            .filter_map(|child| {
-                bind_gen_tree(child.clone(), Rc::clone(&f_for_children))
-            })
+            .filter_map(|child| bind_gen_tree(child.clone(), Rc::clone(&f_for_children)))
             .collect();
         children.extend(inner_for_children.children().iter().cloned());
         children
@@ -454,10 +451,7 @@ macro_rules! impl_integral {
 
 impl_integral!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize);
 
-fn active_int_bounds<T: Integral>(
-    range: Range<T>,
-    size: Size,
-) -> (i128, i128, i128) {
+fn active_int_bounds<T: Integral>(range: Range<T>, size: Size) -> (i128, i128, i128) {
     let origin = range.origin().to_i128();
     let min = range.min().to_i128();
     let max = range.max().to_i128();
@@ -679,8 +673,7 @@ pub fn float<T: Float>(range: Range<T>) -> Gen<T> {
             (lower.min(origin), upper.max(origin))
         };
         let mut draw = || -> f64 {
-            let unit =
-                (seed.next_u64() >> 11) as f64 * (1.0 / ((1u64 << 53) as f64));
+            let unit = (seed.next_u64() >> 11) as f64 * (1.0 / ((1u64 << 53) as f64));
             let value = match seed.next_u64() % 16 {
                 0 => origin,
                 1 => lower,
@@ -799,10 +792,7 @@ pub(crate) fn vec_tree_from_parts<T: Clone + 'static>(
 /// Generator for vectors. The length is drawn from `range` and shrinks
 /// towards its origin; elements are generated with `elem` and shrink
 /// individually.
-pub fn vec<T: Clone + 'static>(
-    range: Range<usize>,
-    elem: Gen<T>,
-) -> Gen<Vec<T>> {
+pub fn vec<T: Clone + 'static>(range: Range<usize>, elem: Gen<T>) -> Gen<Vec<T>> {
     Gen::from_fn_opt(move |size, seed| {
         let mut stream = *seed;
         let length_seed = stream.split();
@@ -873,9 +863,9 @@ pub fn result<T: Clone + 'static, E: Clone + 'static>(
             let tree = err.run_raw(size, err_seed)?;
             let mapped = tree.map(|value| Err(value.clone()));
             match ok.run_raw(size, ok_seed) {
-                Some(ok_tree) => Some(mapped.prepend_children(vec![
-                    ok_tree.map(|value| Ok(value.clone())),
-                ])),
+                Some(ok_tree) => {
+                    Some(mapped.prepend_children(vec![ok_tree.map(|value| Ok(value.clone()))]))
+                }
                 None => Some(mapped),
             }
         }
@@ -920,17 +910,11 @@ pub fn tuple3<A: Clone + 'static, B: Clone + 'static, C: Clone + 'static>(
     second: Gen<B>,
     third: Gen<C>,
 ) -> Gen<(A, B, C)> {
-    tuple2(tuple2(first, second), third)
-        .map(|((a, b), c)| (a.clone(), b.clone(), c.clone()))
+    tuple2(tuple2(first, second), third).map(|((a, b), c)| (a.clone(), b.clone(), c.clone()))
 }
 
 /// Generator for 4-tuples, shrinking each component independently.
-pub fn tuple4<
-    A: Clone + 'static,
-    B: Clone + 'static,
-    C: Clone + 'static,
-    D: Clone + 'static,
->(
+pub fn tuple4<A: Clone + 'static, B: Clone + 'static, C: Clone + 'static, D: Clone + 'static>(
     first: Gen<A>,
     second: Gen<B>,
     third: Gen<C>,
@@ -949,37 +933,24 @@ pub fn hash_set<T: Clone + Eq + Hash + 'static>(
 }
 
 /// Generator for `BTreeSet` values.
-pub fn btree_set<T: Clone + Ord + 'static>(
-    range: Range<usize>,
-    elem: Gen<T>,
-) -> Gen<BTreeSet<T>> {
+pub fn btree_set<T: Clone + Ord + 'static>(range: Range<usize>, elem: Gen<T>) -> Gen<BTreeSet<T>> {
     vec(range, elem).map(|values| values.iter().cloned().collect())
 }
 
 /// Generator for `HashMap` values.
-pub fn hash_map<K, V>(
-    range: Range<usize>,
-    key: Gen<K>,
-    value: Gen<V>,
-) -> Gen<HashMap<K, V>>
+pub fn hash_map<K, V>(range: Range<usize>, key: Gen<K>, value: Gen<V>) -> Gen<HashMap<K, V>>
 where
     K: Clone + Eq + Hash + 'static,
     V: Clone + 'static,
 {
-    vec(range, tuple2(key, value))
-        .map(|entries| entries.iter().cloned().collect())
+    vec(range, tuple2(key, value)).map(|entries| entries.iter().cloned().collect())
 }
 
 /// Generator for `BTreeMap` values.
-pub fn btree_map<K, V>(
-    range: Range<usize>,
-    key: Gen<K>,
-    value: Gen<V>,
-) -> Gen<BTreeMap<K, V>>
+pub fn btree_map<K, V>(range: Range<usize>, key: Gen<K>, value: Gen<V>) -> Gen<BTreeMap<K, V>>
 where
     K: Clone + Ord + 'static,
     V: Clone + 'static,
 {
-    vec(range, tuple2(key, value))
-        .map(|entries| entries.iter().cloned().collect())
+    vec(range, tuple2(key, value)).map(|entries| entries.iter().cloned().collect())
 }

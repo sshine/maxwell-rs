@@ -18,9 +18,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use crate::failure::{CoverageSummary, Failure, Location, Report};
-use crate::journal::{
-    current_journal, with_journal, Journal,
-};
+use crate::journal::{Journal, current_journal, with_journal};
 use crate::tree::Tree;
 use crate::{Gen, Seed, Size};
 
@@ -80,10 +78,7 @@ fn bind_generated<T: 'static>(
             let child = child.clone();
             let cont = Rc::clone(&cont_for_children);
             let base = base_for_children.clone();
-            let bound = with_journal(base.clone(), || {
-                bind_generated(child, cont, base.clone())
-            })
-            .0;
+            let bound = with_journal(base.clone(), || bind_generated(child, cont, base.clone())).0;
             if let Some(bound) = bound {
                 children.push(bound);
             }
@@ -139,9 +134,7 @@ impl<T> Property<T> {
         T: 'static,
     {
         Property {
-            run: Rc::new(move |_, _, _| {
-                Some(Tree::singleton(failure_outcome(failure.clone())))
-            }),
+            run: Rc::new(move |_, _, _| Some(Tree::singleton(failure_outcome(failure.clone())))),
             name: None,
         }
     }
@@ -171,9 +164,7 @@ impl<T> Property<T> {
                 let mut stream = seed;
                 match f(size, &mut stream) {
                     Ok(value) => k(Rc::new(value), size, stream),
-                    Err(failure) => {
-                        Some(Tree::singleton(failure_outcome(failure)))
-                    }
+                    Err(failure) => Some(Tree::singleton(failure_outcome(failure))),
                 }
             }),
             name: None,
@@ -367,6 +358,23 @@ pub struct Config {
     pub replay: Option<Replay>,
 }
 
+/// The runner communicates `--seed` to test processes through this variable.
+/// An invalid value is ignored so a malformed environment cannot make a
+/// property test silently use an unintended seed.
+fn default_seed() -> Seed {
+    let word = std::env::var(maxwell_core::env::SEED)
+        .ok()
+        .and_then(|text| {
+            let text = text.trim();
+            match text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+                Some(hex) => u64::from_str_radix(hex, 16).ok(),
+                None => text.parse::<u64>().ok(),
+            }
+        })
+        .unwrap_or(DEFAULT_SEED_WORD);
+    Seed::from_word(word)
+}
+
 impl Default for Config {
     fn default() -> Self {
         Config {
@@ -375,7 +383,7 @@ impl Default for Config {
             max_shrinks: 1000,
             shrink_timeout: Duration::from_secs(5),
             max_size: 100,
-            seed: Seed::from_word(DEFAULT_SEED_WORD),
+            seed: default_seed(),
             quiet: false,
             replay: None,
         }
@@ -482,13 +490,11 @@ fn record_outcome(
             .or_insert((required, record.hit, record.location));
     }
     for (label, (required, hit, location)) in per_test {
-        let state = coverage
-            .entry(label.to_string())
-            .or_insert(CoverageState {
-                required,
-                hits: 0,
-                location,
-            });
+        let state = coverage.entry(label.to_string()).or_insert(CoverageState {
+            required,
+            hits: 0,
+            location,
+        });
         if required > state.required {
             state.required = required;
             state.location = location;
@@ -531,19 +537,15 @@ fn size_for_attempt(attempt: usize, tests: usize, max_size: Size) -> Size {
 }
 
 fn run_root<T>(property: &Property<T>, size: Size, seed: Seed) -> Option<Tree<Outcome>> {
-    let final_continuation: Rc<Cont<T>> = Rc::new(|_value: Rc<T>, _, _| {
-        Some(Tree::singleton(pass_outcome()))
-    });
+    let final_continuation: Rc<Cont<T>> =
+        Rc::new(|_value: Rc<T>, _, _| Some(Tree::singleton(pass_outcome())));
     let (result, _journal) = with_journal(Journal::default(), || {
         property.run_raw(size, seed, final_continuation)
     });
     result
 }
 
-fn shrink_failure(
-    mut tree: Tree<Outcome>,
-    config: &Config,
-) -> (Failure, usize, Vec<String>) {
+fn shrink_failure(mut tree: Tree<Outcome>, config: &Config) -> (Failure, usize, Vec<String>) {
     let started = Instant::now();
     let mut shrinks = 0usize;
     let root = tree.root();
@@ -612,8 +614,7 @@ impl<T> Property<T> {
             last_seed = replay.seed;
             last_size = replay.size;
             let Some(tree) = maybe_tree else {
-                let message =
-                    "the replay case was discarded by a generator filter".to_string();
+                let message = "the replay case was discarded by a generator filter".to_string();
                 let report = Report {
                     test_name: name,
                     tests_run: 0,
@@ -765,9 +766,7 @@ impl Property<()> {
         if condition {
             Property::pass()
         } else {
-            Property::failure(
-                Failure::new(message).with_location(Location::caller()),
-            )
+            Property::failure(Failure::new(message).with_location(Location::caller()))
         }
     }
 }

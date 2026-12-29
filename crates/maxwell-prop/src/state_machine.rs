@@ -147,11 +147,7 @@ fn command_sequence_gen<S: StateMachine + 'static>(
 ///
 /// Shrinking explores shorter sequences and smaller commands; candidates are
 /// replayed through the model and invalid sequences are rejected.
-pub fn state_machine<S, F>(
-    machine: S,
-    commands: Range<usize>,
-    new_system: F,
-) -> Property<()>
+pub fn state_machine<S, F>(machine: S, commands: Range<usize>, new_system: F) -> Property<()>
 where
     S: StateMachine + 'static,
     F: Fn() -> S::System + 'static,

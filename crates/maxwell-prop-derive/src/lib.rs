@@ -18,8 +18,8 @@
 //! unchanged fields can be shared across shrink branches.
 
 use proc_macro::TokenStream;
-use proc_macro2::TokenStream as TokenStream2;
 use proc_macro_crate::{FoundCrate, crate_name};
+use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
 use syn::visit::Visit;
 use syn::{
@@ -702,10 +702,7 @@ fn expand_gen_valid(input: &DeriveInput) -> syn::Result<TokenStream2> {
     };
     let mut generics = add_type_param_predicates(&input.generics, &field_types, &bounds, true);
     if !custom {
-        add_where_predicate(
-            &mut generics,
-            parse_quote!(Self: #prop::validity::Validate),
-        );
+        add_where_predicate(&mut generics, parse_quote!(Self: #prop::validity::Validate));
     }
     let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
     Ok(quote! {

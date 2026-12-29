@@ -83,9 +83,15 @@ and `main!()`, and gates optional layers behind Cargo features:
 - `maxwell-spec` — Hspec-style hierarchical specs that register their leaves
   with the harness.
 
-Today `maxwell-macros`, `maxwell-harness`, `maxwell-core`, and the facade are
-implemented; the authoring crates above are placeholders wired into the
-workspace so their boundaries and feature flags exist already.
+Property tests use a lazy rose tree per generated value, SplitMix seeds and a
+continuation-passing property monad. `flat_map` joins the outer and inner
+trees, so shrinking a value re-runs the dependent generator and shrinking a
+dependent value keeps its parent fixed. `prop!` rewrites top-level sequential
+bindings into the same combinator API. The `validity` layer structurally
+derives validation and unchecked/valid generation, then filters the entire
+shrink tree for the valid generator. Golden tests and spec examples register
+through the same `Registration` interface as ordinary tests; spec examples
+are individually schedulable leaves.
 
 ### 4. Orchestration and reporting: `maxwell-runner`, `maxwell-cli`, `maxwell-libtest`
 
@@ -101,10 +107,18 @@ The runner is an external process that treats each test binary as a service:
    resulting `RunReport`.
 5. Feed reports to reporters (terminal, JSON, future Tasty-like frontends).
 
-`maxwell-cli` owns the `cargo-maxwell` binary and will expose `run` and `list`
-subcommands. `maxwell-libtest` is reserved for a dedicated libtest-compatible
-adapter/projection between Maxwell's listing/run model and libtest's command
-line expectations. Both are placeholders at present.
+`maxwell-cli` owns the `cargo-maxwell` binary and exposes `run` and `list`.
+The scheduler runs one worker pool across all binaries, enforces per-test
+timeouts, applies named group limits, supports fail-fast and retries, and
+turns child output and reports into structured results for the terminal or
+JSON reporter. `maxwell-libtest` parses libtest's terse listing and builds its
+legacy invocation arguments. Standard libtest binaries go through that adapter;
+native binaries use the richer protocol.
+
+Test processes inherit the owning package's manifest directory both as their
+working directory and as `CARGO_MANIFEST_DIR`, matching `cargo test`. This is
+what makes relative paths in tests, especially golden files, independent of
+the directory from which `cargo maxwell` was invoked.
 
 ## Why process-per-test?
 
@@ -155,11 +169,13 @@ when isolation, timeouts, and structured reporting matter.
 
 ## Current status
 
-Working now: `maxwell-core`, `maxwell-harness`, `maxwell-macros`, and the
-`maxwell` facade, including native `harness = false` tests and libtest-
-compatible `cargo test` execution.
+All crates in the workspace are implemented: core model and harness, test
+attribute with a link guard, libtest adapter, process runner and CLI, property
+testing with lazy integrated shrinking and sequential state machines, the
+validity traits and derives, golden files, and Hspec-style specs.
 
-In progress / placeholders: `maxwell-runner`, `maxwell-cli`, `maxwell-libtest`,
-`maxwell-prop`, `maxwell-prop-derive`, `maxwell-golden`, and `maxwell-spec`.
-Their public APIs and reports are not final; see the workspace crate map in the
-README for each crate's current state.
+Deliberate limits remain: parallel state machines, dependency gating,
+nextest-style filter expressions, `before_all` fixtures, a Gherkin layer and
+inline snapshot rewriting are out of scope. Doctests stay with `cargo test`.
+See the README for usage and the compatibility document for shadowing and
+runner details.

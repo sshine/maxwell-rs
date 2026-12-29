@@ -16,18 +16,13 @@ pub const PROTOCOL_VERSION: u32 = 1;
 /// libtest-compatible projection of that harness.
 pub type TestId = String;
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub enum TestKind {
+    #[default]
     Unit,
     Property,
     Golden,
     Spec,
-}
-
-impl Default for TestKind {
-    fn default() -> Self {
-        Self::Unit
-    }
 }
 
 /// Metadata available without executing a test.
@@ -119,7 +114,11 @@ impl RunReport {
         }
     }
 
-    pub fn failed(id: impl Into<String>, name: impl Into<String>, message: impl Into<String>) -> Self {
+    pub fn failed(
+        id: impl Into<String>,
+        name: impl Into<String>,
+        message: impl Into<String>,
+    ) -> Self {
         Self {
             id: id.into(),
             name: name.into(),
@@ -142,10 +141,16 @@ pub struct TestResult {
 
 impl TestResult {
     pub fn pass() -> Self {
-        Self { passed: true, message: String::new() }
+        Self {
+            passed: true,
+            message: String::new(),
+        }
     }
     pub fn fail(message: impl Into<String>) -> Self {
-        Self { passed: false, message: message.into() }
+        Self {
+            passed: false,
+            message: message.into(),
+        }
     }
 }
 
@@ -158,7 +163,10 @@ pub struct ListResponse {
 
 impl ListResponse {
     pub fn new(tests: Vec<TestInfo>) -> Self {
-        Self { protocol: PROTOCOL_VERSION, tests }
+        Self {
+            protocol: PROTOCOL_VERSION,
+            tests,
+        }
     }
 }
 

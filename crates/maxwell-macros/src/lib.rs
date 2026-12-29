@@ -69,7 +69,11 @@ pub fn test(args: TokenStream, item: TokenStream) -> TokenStream {
     let input = syn::parse_macro_input!(item as ItemFn);
     let mut attrs = TestAttrs::default();
     let arg_string = args.to_string();
-    for arg in arg_string.split(',').map(str::trim).filter(|arg| !arg.is_empty()) {
+    for arg in arg_string
+        .split(',')
+        .map(str::trim)
+        .filter(|arg| !arg.is_empty())
+    {
         if arg == "tokio" {
             attrs.tokio = true;
         } else {

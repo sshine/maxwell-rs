@@ -15,14 +15,12 @@ fn rewrite_gen_tokens(input: TokenStream2) -> TokenStream2 {
     input
         .into_iter()
         .map(|tree| match tree {
-            TokenTree::Ident(ident) if ident.to_string() == "gen" => {
+            TokenTree::Ident(ident) if ident == "gen" => {
                 TokenTree::Ident(Ident::new_raw("gen", ident.span()))
             }
             TokenTree::Group(group) => {
-                let mut rewritten = Group::new(
-                    group.delimiter(),
-                    rewrite_gen_tokens(group.stream()),
-                );
+                let mut rewritten =
+                    Group::new(group.delimiter(), rewrite_gen_tokens(group.stream()));
                 rewritten.set_span(group.span());
                 TokenTree::Group(rewritten)
             }
@@ -120,10 +118,9 @@ fn transform_block(
     active: &[Binding],
     counter: &mut usize,
 ) -> syn::Result<TokenStream2> {
-    if let Some(index) = stmts
-        .iter()
-        .position(|stmt| matches!(stmt, Stmt::Local(local) if bind_parts(local).ok().flatten().is_some()))
-    {
+    if let Some(index) = stmts.iter().position(
+        |stmt| matches!(stmt, Stmt::Local(local) if bind_parts(local).ok().flatten().is_some()),
+    ) {
         let Stmt::Local(local) = &stmts[index] else {
             unreachable!()
         };
@@ -133,14 +130,9 @@ fn transform_block(
 
         let id = *counter;
         *counter += 1;
-        let value = Ident::new(
-            &format!("__maxwell_prop_value_{id}"),
-            Span::mixed_site(),
-        );
-        let previous_tuple = Ident::new(
-            &format!("__maxwell_prop_previous_{id}"),
-            Span::mixed_site(),
-        );
+        let value = Ident::new(&format!("__maxwell_prop_value_{id}"), Span::mixed_site());
+        let previous_tuple =
+            Ident::new(&format!("__maxwell_prop_previous_{id}"), Span::mixed_site());
 
         let mut new_active = active.to_vec();
         new_active.push(Binding {
@@ -152,8 +144,7 @@ fn transform_block(
 
         let rest_tokens = transform_block(rest, &new_active, counter)?;
 
-        let previous_values: Vec<&Ident> =
-            active.iter().map(|binding| &binding.value).collect();
+        let previous_values: Vec<&Ident> = active.iter().map(|binding| &binding.value).collect();
         let clone_previous = if previous_values.is_empty() {
             quote! {}
         } else {

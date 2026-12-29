@@ -106,21 +106,19 @@ pub mod generators {
 
 pub use failure::{CoverageSummary, Diff, Failure, Location, Report};
 pub use gen_impl::Gen;
-pub use journal::{
-    annotate, collect, cover, label, CoverRecord, Journal,
-};
-pub use property::{fail, for_all, property, Config, Property, Replay};
-pub use range::{Range, RangeValue, Scaling};
-pub use seed::Seed;
-pub use state_machine::{state_machine, StateMachine};
-pub use tree::Tree;
+pub use journal::{CoverRecord, Journal, annotate, collect, cover, label};
 #[cfg(feature = "validity")]
 pub use maxwell_prop_derive::{GenUnchecked, GenValid, Validate};
+pub use property::{Config, Property, Replay, fail, for_all, property};
+pub use range::{Range, RangeValue, Scaling};
+pub use seed::Seed;
+pub use state_machine::{StateMachine, state_machine};
+pub use tree::Tree;
 #[cfg(feature = "validity")]
 pub use validity::{
-    finite, gen_valid_from, gen_valid_only_produces_valid, inverse_functions, not_nan,
-    preserves_validity, roundtrip, validity_property, FloatCheck, GenUnchecked, GenValid,
-    Validate, Validation, Violation, MAX_TREE_NODES_CHECKED, MAX_VIOLATIONS,
+    FloatCheck, GenUnchecked, GenValid, MAX_TREE_NODES_CHECKED, MAX_VIOLATIONS, Validate,
+    Validation, Violation, finite, gen_valid_from, gen_valid_only_produces_valid,
+    inverse_functions, not_nan, preserves_validity, roundtrip, validity_property,
 };
 
 /// The generation size, a non-negative integer. Sizes at or above 100 reach
@@ -131,9 +129,9 @@ pub type Size = usize;
 #[doc(hidden)]
 pub mod __private {
     pub use crate::failure::{Diff, Failure, Location};
-    pub use crate::journal::{annotate, collect, cover, label};
-    pub use crate::property::{fail, for_all, property, Config, Property, Replay};
     pub use crate::r#gen;
+    pub use crate::journal::{annotate, collect, cover, label};
+    pub use crate::property::{Config, Property, Replay, fail, for_all, property};
     pub use crate::range;
     pub use crate::{Gen, Range, Seed, Size, Tree};
 }

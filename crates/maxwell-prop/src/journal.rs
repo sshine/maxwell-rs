@@ -59,12 +59,7 @@ pub(crate) fn push_journal(base: Journal) {
 }
 
 pub(crate) fn pop_journal() -> Journal {
-    STACK.with(|stack| {
-        stack
-            .borrow_mut()
-            .pop()
-            .unwrap_or_else(Journal::default)
-    })
+    STACK.with(|stack| stack.borrow_mut().pop().unwrap_or_else(Journal::default))
 }
 
 pub(crate) fn current_journal() -> Journal {

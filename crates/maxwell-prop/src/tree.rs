@@ -195,10 +195,7 @@ impl<T: 'static> Tree<T> {
     }
 }
 
-fn filter_rc<T: 'static>(
-    tree: Tree<T>,
-    predicate: Rc<dyn Fn(&T) -> bool>,
-) -> Option<Tree<T>> {
+fn filter_rc<T: 'static>(tree: Tree<T>, predicate: Rc<dyn Fn(&T) -> bool>) -> Option<Tree<T>> {
     if !predicate(tree.root()) {
         return None;
     }
@@ -330,10 +327,7 @@ mod tests {
     fn map_is_lazy_and_preserves_shape() {
         let t = Tree::new(
             1,
-            vec![
-                Tree::new(2, vec![Tree::singleton(4)]),
-                Tree::singleton(3),
-            ],
+            vec![Tree::new(2, vec![Tree::singleton(4)]), Tree::singleton(3)],
         );
         let mapped = t.map(|x| x * 10);
         assert_eq!(*mapped.root(), 10);
@@ -364,7 +358,9 @@ mod tests {
         // Root 1 is odd, so the whole tree is pruned.
         assert!(r.is_none());
         let t = Tree::new(2, vec![Tree::singleton(3), Tree::singleton(4)]);
-        let r = t.filter_map(|x| if x % 2 == 0 { Some(x * 10) } else { None }).unwrap();
+        let r = t
+            .filter_map(|x| if x % 2 == 0 { Some(x * 10) } else { None })
+            .unwrap();
         assert_eq!(nodes(&r), vec![20, 40]);
     }
 

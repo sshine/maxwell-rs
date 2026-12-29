@@ -57,8 +57,10 @@ harness reports duplicate ids as an explicit error.
 ### Supported test signatures and attributes
 
 - `fn()` — passes unless it panics.
-- `fn() -> Result<(), E>` with `E: std::fmt::Debug` — `Ok(())` passes; `Err`
-  fails with the debug-formatted error.
+- `fn() -> Result<(), E>` with `E: std::fmt::Debug + std::fmt::Display` —
+  `Ok(())` passes; `Err` fails and is rendered with `Display`, so golden,
+  property and spec failures show their readable report rather than a debug
+  struct dump.
 - `#[ignore]` or `#[ignore = "reason"]` — listed but skipped unless the
   libtest-compatible `--ignored` / `--include-ignored` options select it.
 - `#[should_panic]` / `#[should_panic(expected = "substring")]` — a panic is
@@ -99,9 +101,9 @@ command line and prints libtest-like text:
 This is enough for ordinary `cargo test` invocations and basic `cargo nextest`
 execution against the target. It is not a byte-for-byte reimplementation of
 libtest: formatting, color, JSON output, doctest orchestration, benchmarks, and
-the full libtest CLI are out of scope. `maxwell-libtest` exists as the planned
-place for a dedicated compatibility adapter/projection; it is currently a
-placeholder.
+the full libtest CLI are out of scope. The runner's legacy adapter lives in
+`maxwell-libtest`; it parses terse listings and builds `--exact`/`--nocapture`
+invocations for binaries that do not implement `--maxwell-list`.
 
 ## Environment variables
 
@@ -114,15 +116,20 @@ placeholder.
 | `MAXWELL_TEST_ID` | Identifies the single test a child process is running. |
 | `MAXWELL_REPORT_PATH` | Suggested path for the child's `RunReport` JSON. |
 
-At present the harness reads `--maxwell-run`, `--report`, and `--maxwell-list`
-from its command line; the environment constants are defined in `maxwell-core`
-for the runner and future property/golden integration.
+The harness reads `--maxwell-run`, `--report`, and `--maxwell-list` from its
+command line. The runner sets `MAXWELL_SEED`, `MAXWELL_GOLDEN_ACCEPT`,
+`MAXWELL_TEST_ID`, and `MAXWELL_REPORT_PATH` for each child. `maxwell-prop`'s
+default `Config` reads `MAXWELL_SEED` as a decimal or `0x`-prefixed seed, so
+`cargo maxwell run --seed N` changes property generation without test code
+changes; invalid values fall back to the built-in default. `maxwell-golden`
+reads `MAXWELL_GOLDEN_ACCEPT` at assert time unless a mode is forced. Child
+processes run with their owning package directory as the working directory and
+as `CARGO_MANIFEST_DIR`, matching `cargo test`.
 
 ## Cargo features
 
 The `maxwell` facade enables `macros`, `prop`, `golden`, and `spec` by default;
 `tokio` is optional. Disabling `macros` removes both the test attribute and
 `main!()`, so a native target cannot be compiled without the macro layer.
-`prop`, `golden`, and `spec` are placeholders whose crates are currently
-dependency-light; enabling or disabling them does not yet add functional test
-support.
+`prop` enables the default `validity` feature of `maxwell-prop` and its derive
+crate. `maxwell-prop` can also be used directly without the facade.

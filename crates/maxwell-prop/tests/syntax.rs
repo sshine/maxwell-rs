@@ -24,14 +24,12 @@ fn desired_macro_syntax_without_extra_imports() {
 
 #[test]
 fn for_all_macro_works_standalone_without_imports() {
-    let prop = maxwell_prop::for_all!(gen::i32(range::linear(-10, 10))).and_then(
-        |x: &i32| {
-            maxwell_prop::assert_property!(*x >= -10 && *x <= 10);
-            maxwell_prop::prop_assert_eq!(*x * 0, 0);
-            maxwell_prop::prop_assert_ne!(*x, 99);
-            maxwell_prop::Property::pass()
-        },
-    );
+    let prop = maxwell_prop::for_all!(gen::i32(range::linear(-10, 10))).and_then(|x: &i32| {
+        maxwell_prop::assert_property!(*x >= -10 && *x <= 10);
+        maxwell_prop::prop_assert_eq!(*x * 0, 0);
+        maxwell_prop::prop_assert_ne!(*x, 99);
+        maxwell_prop::Property::pass()
+    });
     prop.check_with(quiet(20)).unwrap();
 }
 
@@ -106,7 +104,7 @@ fn macro_free_api_with_failure_function() {
 
 #[test]
 fn named_property_helper() {
-    use maxwell_prop::{property, Property};
+    use maxwell_prop::{Property, property};
     let prop = maxwell_prop::prop! {
         let x = maxwell_prop::for_all!(gen::bool());
         assert!(*x || !*x);

@@ -2,9 +2,7 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-use maxwell_prop::{
-    r#gen, range, Config, Failure, Property, Seed, Tree,
-};
+use maxwell_prop::{Config, Failure, Property, Seed, Tree, r#gen, range};
 
 fn quiet(tests: usize) -> Config {
     Config::new().with_quiet(true).with_tests(tests)
@@ -41,9 +39,7 @@ fn property_shrinks_negative_integer_towards_origin() {
         let x = maxwell_prop::for_all!(gen::i32(range::linear(-100, 100)));
         assert!(*x > -30);
     };
-    let failure = prop
-        .check_with(quiet(100))
-        .expect_err("property must fail");
+    let failure = prop.check_with(quiet(100)).expect_err("property must fail");
     assert_eq!(failure.counterexample().unwrap(), &["-30".to_string()]);
 }
 
@@ -87,9 +83,10 @@ fn gen_flat_map_reruns_continuation_for_shrunk_outer_values() {
         let n = *n;
         r#gen::constant(n + 1)
     });
-    let prop = generator.clone().for_all().and_then(|x: &i32| {
-        Property::assert(*x < 31, "x < 31")
-    });
+    let prop = generator
+        .clone()
+        .for_all()
+        .and_then(|x: &i32| Property::assert(*x < 31, "x < 31"));
     let failure = prop.check_with(quiet(100)).unwrap_err();
     assert_eq!(failure.counterexample().unwrap(), &["31".to_string()]);
 
@@ -99,10 +96,7 @@ fn gen_flat_map_reruns_continuation_for_shrunk_outer_values() {
         .expect("no discard");
     let root = *tree.root();
     assert!(!tree.children().is_empty());
-    assert!(tree
-        .children()
-        .iter()
-        .any(|child| *child.root() < root));
+    assert!(tree.children().iter().any(|child| *child.root() < root));
 }
 
 #[test]
@@ -160,13 +154,8 @@ fn filter_discards_too_many_times() {
 
 #[test]
 fn filter_map_prunes_generated_branches() {
-    let generator = r#gen::i32(range::linear(-100, 100)).filter_map(|x| {
-        if *x >= 0 {
-            Some(*x)
-        } else {
-            None
-        }
-    });
+    let generator =
+        r#gen::i32(range::linear(-100, 100)).filter_map(|x| if *x >= 0 { Some(*x) } else { None });
     for word in 0..40u64 {
         let tree = generator.generate(70, Seed::from_word(word)).unwrap();
         let mut stack = vec![tree];
@@ -423,19 +412,15 @@ fn tuple_string_and_collection_generators_work() {
     assert!(value.1 >= -5);
     assert!(value.3.is_finite());
 
-    let set: HashSet<i32> = r#gen::hash_set(
-        range::linear(0usize, 5),
-        r#gen::i32(range::linear(0, 100)),
-    )
-    .sample(50, Seed::from_word(3))
-    .unwrap();
+    let set: HashSet<i32> =
+        r#gen::hash_set(range::linear(0usize, 5), r#gen::i32(range::linear(0, 100)))
+            .sample(50, Seed::from_word(3))
+            .unwrap();
     assert!(set.len() <= 5);
-    let btree: BTreeSet<i32> = r#gen::btree_set(
-        range::linear(0usize, 5),
-        r#gen::i32(range::linear(0, 100)),
-    )
-    .sample(50, Seed::from_word(3))
-    .unwrap();
+    let btree: BTreeSet<i32> =
+        r#gen::btree_set(range::linear(0usize, 5), r#gen::i32(range::linear(0, 100)))
+            .sample(50, Seed::from_word(3))
+            .unwrap();
     assert!(btree.len() <= 5);
     let map: HashMap<i32, bool> = r#gen::hash_map(
         range::linear(0usize, 5),
@@ -553,10 +538,7 @@ fn choice_and_frequency_select_among_generators() {
     }
     assert_eq!(seen.into_iter().collect::<Vec<_>>(), vec![1, 2, 3]);
 
-    let weighted = r#gen::frequency(vec![
-        (0, r#gen::constant(1)),
-        (1, r#gen::constant(2)),
-    ]);
+    let weighted = r#gen::frequency(vec![(0, r#gen::constant(1)), (1, r#gen::constant(2))]);
     for word in 0..50u64 {
         assert_eq!(weighted.sample(0, Seed::from_word(word)), Some(2));
     }
@@ -568,10 +550,7 @@ fn choice_and_frequency_select_among_generators() {
 #[test]
 fn recursive_generator_terminates_and_generates() {
     let rec = r#gen::recursive(r#gen::constant(0), |smaller| {
-        r#gen::choice(vec![
-            r#gen::constant(1),
-            smaller.map(|x: &i32| *x + 1),
-        ])
+        r#gen::choice(vec![r#gen::constant(1), smaller.map(|x: &i32| *x + 1)])
     });
     let mut saw_nonzero = false;
     for word in 0..30u64 {
