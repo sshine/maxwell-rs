@@ -9,23 +9,27 @@ Its defining features are:
   lists tests, then runs tests concurrently in isolated child processes with per-test timeouts,
   retries and concurrency groups.
 - **Hedgehog-style property testing** —
-  - explicit generators,
-  - integrated shrinking through lazy rose trees,
-  - deterministic SplitMix seeds,
-  - coverage labels,
-  - replayable failures,
-  - sequential state machines.
+  - [explicit generators](#explicit-generators),
+  - [integrated shrinking through lazy rose trees](#integrated-shrinking-through-lazy-rose-trees),
+  - [deterministic SplitMix seeds](#deterministic-splitmix-seeds),
+  - [coverage labels](#coverage-labels),
+  - [replayable failures](#replayable-failures),
+  - [sequential state machines](#sequential-state-machines).
 - **Validity-style auto-generated properties** —
-  - explanatory `Validate` checks,
-  - unchecked versus valid generators,
-  - derives for structural generation pruning,
-  - generic validity laws.
+  - [explanatory `Validate` checks](#explanatory-validate-checks),
+  - [unchecked versus valid generators](#unchecked-versus-valid-generators),
+  - [derives for structural generation pruning](#derives-for-structural-generation-pruning),
+  - [generic validity laws](#generic-validity-laws).
 
 Ordinary libtest tests keep working: `cargo maxwell` adapts them without source changes.
 
 Maxwell's native test macro speaks libtest's command line for `cargo test`.
 
 See [`crates/maxwell-example/`](./crates/maxwell-example/) for example usage.
+
+## How does it look?
+
+![cargo maxwell showing colored, aligned test output](docs/screenshot.png)
 
 ## Workspace
 
@@ -149,8 +153,6 @@ The terminal report is a tree grouped by binary, module and test. Results are
 rendered in deterministic order even though execution is concurrent. Failures
 include captured output and a reproduction command. Invalid UTF-8 and aborted
 or timed-out processes are reported as failed/aborted entries.
-
-![cargo maxwell showing colored, indented test output](docs/screenshot.png)
 
 Design limits: there is no nextest-style filter-expression language, no test
 dependency gating, no live progress bar, and `before_all` fixtures are not
