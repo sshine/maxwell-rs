@@ -69,11 +69,16 @@
 //!
 //! # Features
 //!
-//! The crate has no required features. The historical `validity` and `derive`
-//! features are retained as placeholders for the separate derive crate and
-//! are not enabled by default; no code in this crate depends on them.
+//! The `validity` feature is enabled by default and provides the
+//! Validity-inspired [`validity`] module together with the derive macros
+//! re-exported as [`Validate`], [`GenUnchecked`] and [`GenValid`]. The
+//! historical `derive` feature is an alias for `validity`. Disabling default
+//! features removes the derive crate dependency and the `validity` module.
+//! The crate still has no required third-party dependencies.
 
 #![forbid(unsafe_code)]
+
+extern crate self as maxwell_prop;
 
 pub mod failure;
 mod gen_impl;
@@ -84,6 +89,8 @@ pub mod range;
 pub mod seed;
 pub mod state_machine;
 pub mod tree;
+#[cfg(feature = "validity")]
+pub mod validity;
 
 /// The generator module. Named with a raw identifier because `gen` is a
 /// reserved keyword in Rust 2024; use [`prop!`]/[`for_all!`] or import it as
@@ -107,6 +114,14 @@ pub use range::{Range, RangeValue, Scaling};
 pub use seed::Seed;
 pub use state_machine::{state_machine, StateMachine};
 pub use tree::Tree;
+#[cfg(feature = "validity")]
+pub use maxwell_prop_derive::{GenUnchecked, GenValid, Validate};
+#[cfg(feature = "validity")]
+pub use validity::{
+    finite, gen_valid_from, gen_valid_only_produces_valid, inverse_functions, not_nan,
+    preserves_validity, roundtrip, validity_property, FloatCheck, GenUnchecked, GenValid,
+    Validate, Validation, Violation, MAX_TREE_NODES_CHECKED, MAX_VIOLATIONS,
+};
 
 /// The generation size, a non-negative integer. Sizes at or above 100 reach
 /// the full bounds of a range.

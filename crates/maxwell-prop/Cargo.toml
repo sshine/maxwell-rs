@@ -6,7 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [features]
-default = []
+default = ["validity"]
 validity = ["dep:maxwell-prop-derive"]
 derive = ["validity"]
 
