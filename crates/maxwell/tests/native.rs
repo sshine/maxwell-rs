@@ -1,4 +1,3 @@
-use maxwell::prelude::*;
 use maxwell::test;
 
 #[test]
@@ -14,5 +13,11 @@ fn explicit_test_works() -> Result<(), String> {
 #[maxwell::test]
 #[ignore = "demonstration"]
 fn ignored_test() {}
+
+#[cfg(feature = "tokio")]
+#[maxwell::test(tokio)]
+async fn async_test_works() {
+    tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+}
 
 maxwell::main!();
