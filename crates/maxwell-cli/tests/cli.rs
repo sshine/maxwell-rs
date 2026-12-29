@@ -99,7 +99,7 @@ exit 99
 fn write_fake_cargo(dir: &Path, fixture: &Path) -> PathBuf {
     let body = format!(
         r#"#!/bin/sh
-printf '%s\n' '{{"reason":"compiler-artifact","package_id":"path+file:///work/demo#demo@0.1.0","manifest_path":"/work/demo/Cargo.toml","target":{{"name":"fixture","kind":["test"]}},"profile":{{"test":true}},"executable":"{}"}}'
+printf '%s\n' '{{"reason":"compiler-artifact","package_id":"path+file:///work/demo#demo@0.1.0","target":{{"name":"fixture","kind":["test"]}},"profile":{{"test":true}},"executable":"{}"}}'
 "#,
         fixture.display()
     );
