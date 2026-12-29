@@ -1,28 +1,31 @@
 # Maxwell
 
-Maxwell is a Rust test framework and property-testing library in the Hedgehog
-tradition. It combines one authoring vocabulary with its own process-per-test
-runner:
+Maxwell is a Rust test framework and property-testing library.
 
-- **Hedgehog-style property testing** — explicit generators, integrated
-  shrinking through lazy rose trees, deterministic SplitMix seeds, coverage
-  labels, replayable failures and sequential state machines.
-- **Validity-inspired generation** — explanatory `Validate` checks, unchecked
-  versus valid generators, derives for structural generation pruning, and
-  generic validity laws.
-- **Hspec-style specs** — nested `describe`/`it` trees, per-example fixtures,
-  pending and focused examples, and one harness leaf per example.
-- **Golden tests** — explicit checked-in files, unified diffs, candidate files
-  and a scoped accept workflow.
-- **Tasty-like reporting** — a deterministic tree report from results collected
-  in parallel.
-- **A process-per-test runner** — `cargo maxwell` discovers every test binary in
-  the workspace, lists tests, then runs tests concurrently in isolated child
-  processes with per-test timeouts, retries and concurrency groups.
+Its defining features are:
 
-Ordinary libtest tests keep working: the runner adapts them without source
-changes, and Maxwell's native test macro speaks enough of libtest's command
-line for `cargo test` and custom-harness-aware runners.
+- **Tasty-like reporting** with **spec-style** and **golden** tests.
+- **A process-per-test runner** — `cargo maxwell` discovers every test binary in the workspace,
+  lists tests, then runs tests concurrently in isolated child processes with per-test timeouts,
+  retries and concurrency groups.
+- **Hedgehog-style property testing** —
+  - explicit generators,
+  - integrated shrinking through lazy rose trees,
+  - deterministic SplitMix seeds,
+  - coverage labels,
+  - replayable failures,
+  - sequential state machines.
+- **Validity-style auto-generated properties** —
+  - explanatory `Validate` checks,
+  - unchecked versus valid generators,
+  - derives for structural generation pruning,
+  - generic validity laws.
+
+Ordinary libtest tests keep working: `cargo maxwell` adapts them without source changes.
+
+Maxwell's native test macro speaks libtest's command line for `cargo test`.
+
+See [`crates/maxwell-example/`](./crates/maxwell-example/) for example usage.
 
 ## Workspace
 
@@ -39,7 +42,7 @@ line for `cargo test` and custom-harness-aware runners.
 | `maxwell-prop-macros` | Proc-macro implementation of `prop!` and `for_all!`. |
 | `maxwell-prop-derive` | `#[derive(Validate, GenUnchecked, GenValid)]`. |
 | `maxwell-golden` | Golden comparison, diffs, candidates and accept mode. |
-| `maxwell-spec` | Hspec-style builder and `spec!` macro with per-example harness registration. |
+| `maxwell-spec` | Spec-style builder and `spec!` macro with per-example harness registration. |
 | `maxwell-example` | A library whose unit tests use `[lib] harness = false`, demonstrating replacement of the libtest harness. |
 
 ## Native tests
@@ -325,7 +328,7 @@ exceed four million cells. Atomic writes do not explicitly `fsync`.
 
 ## Spec style
 
-`spec!` declares nested Hspec-style groups; each example becomes a separate
+`spec!` declares nested Spec-style groups; each example becomes a separate
 native harness leaf with a `describe` path in its display name:
 
 ```rust
@@ -351,27 +354,26 @@ spec! {
 maxwell::main!();
 ```
 
-The builder API (`Spec::describe`, `Spec::describe_with`, `it`, `fit`,
-`pending`, `xit`, `after_each`, `it_should_panic*`, `Spec::check`) additionally
-supports per-group typed `before_each` fixtures: a fresh fixture is made for
-each example, passed by mutable reference, and dropped after teardown hooks.
-Teardown runs even after panics. Pending examples are skipped; if anything is
-focused, other examples are skipped as focused-out. An empty spec fails.
-Examples return `()` or `Result<(), E: Debug>`; panics are captured with the
-example name and location.
+The builder API (`Spec::describe`, `Spec::describe_with`, `it`, `fit`, `pending`, `xit`,
+`after_each`, `it_should_panic*`, `Spec::check`) additionally supports per-group typed `before_each`
+fixtures: a fresh fixture is made for each example, passed by mutable reference, and dropped after
+teardown hooks. Teardown runs even after panics. Pending examples are skipped; if anything is
+focused, other examples are skipped as focused-out. An empty spec fails. Examples return `()` or
+`Result<(), E: Debug>`; panics are captured with the example name and location.
 
-Limits: `spec!` covers plain examples, focus, pending and result-returning
-bodies; typed fixtures, `after_each` and should-panic options are builder-only.
-Macro examples record the macro invocation line rather than each declaration.
-`after_each` hooks are shared `Fn` closures taking `&mut Fixture`. There is no
-`before_all` or Gherkin layer. The in-process `Spec::check` renderer is
+Limits: `spec!` covers plain examples, focus, pending and result-returning bodies; typed fixtures,
+`after_each` and should-panic options are builder-only. Macro examples record the macro invocation
+line rather than each declaration. `after_each` hooks are shared `Fn` closures taking `&mut
+Fixture`. There is no `before_all` or Gherkin layer. The in-process `Spec::check` renderer is
 separate from the process-per-example native runner.
 
-## Nix
+## How to use this repository
 
-The repository uses a dendritic flake: `flake.nix` contains inputs and one
-`mkFlake` call, and every `.nix` file under `nix/` is a flake-parts module
-imported with `import-tree`.
+The repository uses a dendritic flake: `flake.nix` contains inputs and one `mkFlake` call, and every
+`.nix` file under `nix/` is a [flake-parts][flake-parts] module imported with [`import-tree`][it].
+
+[flake-parts]: https://flake.parts
+[it]: https://github.com/denful/import-tree
 
 ```sh
 nix develop          # Rust toolchain, rustfmt, clippy, git, jq
@@ -385,14 +387,6 @@ Modules cover systems, the rust-overlay toolchain, a devshell, the
 `rustPlatform.buildRustPackage` with `cargoLock.lockFile`; the check phase runs
 `cargo test --workspace --locked`.
 
-`nix/systems.nix` lists `x86_64-linux`, `aarch64-linux`, `x86_64-darwin` and
-`aarch64-darwin`. The current `nixpkgs` unstable channel no longer supports
-`x86_64-darwin`, so that attribute fails to evaluate on this input; supporting
-Intel macOS would require an additional pinned channel. On Linux,
-`nix flake show`, `nix build`, and `nix flake check` succeed.
-
-`.envrc` contains `use flake` for direnv. There is no CI workflow.
-
 ## License
 
-Dual-licensed under MIT OR Apache-2.0, as declared in the workspace manifest.
+Dual-licensed under MIT OR Apache-2.0.
