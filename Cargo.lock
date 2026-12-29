@@ -118,6 +118,7 @@ dependencies = [
 name = "maxwell-spec"
 version = "0.1.0"
 dependencies = [
+ "linkme",
  "maxwell-core",
  "maxwell-harness",
 ]
