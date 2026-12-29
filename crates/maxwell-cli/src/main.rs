@@ -502,7 +502,7 @@ fn render_report(outcome: &RunOutcome, options: &RunOptions, compact: bool) {
         rendered.push((binary.clone(), module.clone(), lines));
     }
 
-    let column = alignment_column(
+    let timing_end = alignment_end(
         rendered.iter().flat_map(|(_, _, lines)| lines.iter()),
         REPORT_WIDTH,
     );
@@ -522,7 +522,7 @@ fn render_report(outcome: &RunOutcome, options: &RunOptions, compact: bool) {
         };
         println!("  {}", palette.dim(module_label));
         for line in lines {
-            println!("{}", render_test_line(line, column, REPORT_WIDTH));
+            println!("{}", render_test_line(line, timing_end, REPORT_WIDTH));
         }
     }
 
@@ -636,35 +636,34 @@ fn entry_duration_us(entry: &TestResultEntry) -> u64 {
     }
 }
 
-fn alignment_column<'a>(
+fn alignment_end<'a>(
     lines: impl IntoIterator<Item = &'a TestLine>,
     max_width: usize,
 ) -> Option<usize> {
-    let mut max_prefix = 0usize;
-    let mut max_timing = 0usize;
+    let mut end = 0usize;
     let mut any_fitting = false;
     for line in lines {
         let Some(timing) = &line.timing else {
             continue;
         };
         let timing_width = visible_width(timing);
-        if line.prefix_width + 1 + timing_width <= max_width {
-            max_prefix = max_prefix.max(line.prefix_width);
-            max_timing = max_timing.max(timing_width);
+        let width = line.prefix_width + 1 + timing_width;
+        if width <= max_width {
+            end = end.max(width);
             any_fitting = true;
         }
     }
-    any_fitting.then(|| (max_prefix + 1).min(max_width.saturating_sub(max_timing)))
+    any_fitting.then_some(end)
 }
 
-fn render_test_line(line: &TestLine, column: Option<usize>, max_width: usize) -> String {
+fn render_test_line(line: &TestLine, timing_end: Option<usize>, max_width: usize) -> String {
     let Some(timing) = &line.timing else {
         return line.prefix.clone();
     };
     let timing_width = visible_width(timing);
-    let fits = line.prefix_width + 1 + timing_width <= max_width;
-    let spaces = match column {
-        Some(column) if fits && line.prefix_width < column => column - line.prefix_width,
+    let width = line.prefix_width + 1 + timing_width;
+    let spaces = match timing_end {
+        Some(end) if width <= max_width && width <= end => end - line.prefix_width - timing_width,
         _ => 1,
     };
     format!("{}{}{}", line.prefix, " ".repeat(spaces), timing)
@@ -889,19 +888,20 @@ mod tests {
             .iter()
             .map(|entry| prepare_test_line(entry, &palette))
             .collect();
-        let column = alignment_column(lines.iter(), REPORT_WIDTH);
+        let timing_end = alignment_end(lines.iter(), REPORT_WIDTH);
         let rendered: Vec<String> = lines
             .iter()
-            .map(|line| render_test_line(line, column, REPORT_WIDTH))
+            .map(|line| render_test_line(line, timing_end, REPORT_WIDTH))
             .collect();
 
-        assert_eq!(rendered[0], "    ✓ a  2ms");
+        assert_eq!(rendered[0], "    ✓ a    2ms");
         assert_eq!(rendered[1], "    ✓ bb 350µs");
         assert_eq!(
             rendered[2],
             "    - skipped_with_a_much_longer_name_than_the_timed_tests (skipped: pending)"
         );
         assert_eq!(rendered[3], format!("    ✓ {long_name} 1ms"));
+        assert_eq!(visible_width(&rendered[0]), visible_width(&rendered[1]));
         for line in &rendered[..3] {
             assert!(visible_width(line) <= REPORT_WIDTH, "{line}");
         }
