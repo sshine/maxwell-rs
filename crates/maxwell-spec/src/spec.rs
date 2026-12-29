@@ -1,12 +1,17 @@
-//! The spec tree and its declarative/builder APIs.
+//! The spec tree and its function-style construction API.
+//!
+//! A suite is an ordinary Rust function returning [`Spec`]. Groups are built
+//! with [`describe`] / [`describe_with`] calls, examples are registered with
+//! `it`, and an example can be marked with `.ignore("reason")` or
+//! `.should_panic(...)`.
 
 use std::cell::RefCell;
-use std::fmt::Debug;
+use std::fmt::{Debug, Display};
 use std::panic::{AssertUnwindSafe, Location, catch_unwind};
 use std::rc::Rc;
 
 /// Conversion used by example bodies. Examples may return `()` or
-/// `Result<(), E>` for any `E: Debug`.
+/// `Result<(), E>` for any `E: Debug + Display`.
 pub trait IntoExampleResult {
     fn into_example_result(self) -> Result<(), String>;
 }
@@ -17,9 +22,9 @@ impl IntoExampleResult for () {
     }
 }
 
-impl<E: Debug> IntoExampleResult for Result<(), E> {
+impl<E: Debug + Display> IntoExampleResult for Result<(), E> {
     fn into_example_result(self) -> Result<(), String> {
-        self.map_err(|error| format!("example returned an error: {error:?}"))
+        self.map_err(|error| format!("example returned an error:\n{error}"))
     }
 }
 
@@ -33,12 +38,8 @@ pub(crate) fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
     }
 }
 
-/// Run a body that has already been converted to a `Result`, catching panics
-/// and applying optional `should_panic` semantics.
-///
-/// `should_panic` is `None` by default, `Some(None)` for a bare panic
-/// expectation, and `Some(Some(expected))` when the panic payload must contain
-/// `expected`.
+/// Run an example body, catching panics and applying optional `should_panic`
+/// semantics.
 pub(crate) fn run_raw_result<F>(body: F, should_panic: Option<Option<String>>) -> Result<(), String>
 where
     F: FnOnce() -> Result<(), String>,
@@ -73,86 +74,142 @@ pub(crate) struct ExampleMeta {
     pub(crate) name: String,
     pub(crate) file: String,
     pub(crate) line: u32,
-    pub(crate) pending: Option<String>,
-    pub(crate) focused: bool,
+    pub(crate) ignored: Option<String>,
     pub(crate) should_panic: Option<Option<String>>,
 }
 
 impl ExampleMeta {
-    fn new(
-        name: impl Into<String>,
-        location: &Location<'_>,
-        pending: Option<String>,
-        focused: bool,
-        should_panic: Option<Option<String>>,
-    ) -> Self {
+    fn new(name: impl Into<String>, location: &Location<'_>) -> Self {
         Self {
             name: name.into(),
             file: location.file().to_string(),
             line: location.line(),
-            pending,
-            focused,
-            should_panic,
+            ignored: None,
+            should_panic: None,
         }
     }
 }
 
-pub(crate) type ExampleRun<'a> = Box<dyn FnOnce() -> Result<(), String> + 'a>;
+pub(crate) type ExampleRun = Box<dyn FnOnce() -> Result<(), String>>;
 
-pub(crate) struct Example<'a> {
-    pub(crate) meta: ExampleMeta,
-    pub(crate) run: ExampleRun<'a>,
+/// One example in a spec tree.
+///
+/// Methods on the returned reference configure the example after its body has
+/// been registered:
+///
+/// ```ignore
+/// stack.it("pops", |stack| { /* ... */ }).ignore("not implemented yet");
+/// ```
+pub struct Example {
+    pub(crate) meta: Rc<RefCell<ExampleMeta>>,
+    pub(crate) run: ExampleRun,
 }
 
-impl<'a> Example<'a> {
+impl Example {
+    /// Mark the example as ignored/skipped and record why it is not being run.
+    ///
+    /// The reason is displayed in reports and stored on the harness
+    /// [`TestInfo`](maxwell_core::TestInfo), so an ignored test does not lose
+    /// the context explaining why it is still present.
+    pub fn ignore(&mut self, reason: impl Into<String>) -> &mut Self {
+        self.meta.borrow_mut().ignored = Some(reason.into());
+        self
+    }
+
+    /// Require the example to panic with any message.
+    pub fn should_panic(&mut self) -> &mut Self {
+        self.meta.borrow_mut().should_panic = Some(None);
+        self
+    }
+
+    /// Require the example to panic with a message containing `expected`.
+    pub fn should_panic_with(&mut self, expected: impl Into<String>) -> &mut Self {
+        self.meta.borrow_mut().should_panic = Some(Some(expected.into()));
+        self
+    }
+
     fn from_body<F>(meta: ExampleMeta, body: F) -> Self
     where
-        F: FnOnce() -> Result<(), String> + 'a,
+        F: FnOnce() -> Result<(), String> + 'static,
     {
-        let should_panic = meta.should_panic.clone();
-        let run = Box::new(move || run_raw_result(body, should_panic));
+        let meta = Rc::new(RefCell::new(meta));
+        let run_meta = Rc::clone(&meta);
+        let run: ExampleRun = Box::new(move || {
+            let should_panic = run_meta.borrow().should_panic.clone();
+            run_raw_result(body, should_panic)
+        });
+        Self { meta, run }
+    }
+
+    fn from_typed<C, F>(
+        meta: ExampleMeta,
+        setup: fn() -> C,
+        after: Vec<fn(&mut C)>,
+        body: F,
+    ) -> Self
+    where
+        C: 'static,
+        F: FnOnce(&mut C) -> Result<(), String> + 'static,
+    {
+        let meta = Rc::new(RefCell::new(meta));
+        let run_meta = Rc::clone(&meta);
+        let run: ExampleRun = Box::new(move || {
+            let should_panic = run_meta.borrow().should_panic.clone();
+            run_typed_example(setup, &after, body, should_panic)
+        });
         Self { meta, run }
     }
 }
 
-pub(crate) enum Item<'a> {
-    Example(Example<'a>),
-    Group(Spec<'a>),
+pub(crate) enum Item {
+    Example(Example),
+    Group(Spec),
 }
 
 /// A built specification tree.
 ///
-/// Usually constructed with [`Spec::describe`], [`Spec::describe_with`] or the
-/// [`crate::spec!`] macro. A `Spec` can be run in-process with [`Spec::check`]
-/// or exposed to Maxwell's native harness via [`Spec::test_infos`] and
-/// [`Spec::run_harness`].
-pub struct Spec<'a> {
+/// A suite function returns a `Spec`; the `#[maxwell::spec]` attribute
+/// registers its examples as individual harness leaves. The same tree can be
+/// run in-process with [`Spec::check`].
+pub struct Spec {
+    /// Module/suite path supplied by the attribute macro (or explicitly).
+    pub(crate) module: Option<String>,
     pub(crate) description: Option<String>,
-    pub(crate) items: Vec<Item<'a>>,
+    pub(crate) items: Vec<Item>,
 }
 
-impl<'a> Spec<'a> {
-    /// An empty, description-less root suitable for a builder script.
-    pub fn builder() -> SpecBuilder<'a> {
-        SpecBuilder { items: Vec::new() }
-    }
-
+impl Spec {
     /// An empty root spec.
-    ///
-    /// [`Spec::check`] reports it as an error because it contains no examples.
     pub fn suite() -> Self {
         Self {
+            module: None,
             description: None,
             items: Vec::new(),
         }
     }
 
-    /// Construct a described group whose examples take no fixture.
+    /// A builder for assembling multiple top-level groups.
+    pub fn builder() -> SpecBuilder {
+        SpecBuilder { items: Vec::new() }
+    }
+
+    /// Add (or replace) the module/suite path displayed above this tree.
+    ///
+    /// The `#[maxwell::spec]` attribute sets this automatically to the module
+    /// path plus the suite function name. Without that attribute, a direct
+    /// [`Spec::with_module`] call gives the same grouping when the spec is
+    /// checked in-process.
+    pub fn with_module(mut self, module: impl Into<String>) -> Self {
+        self.module = Some(module.into());
+        self
+    }
+
+    /// Construct a named group whose examples take no fixture.
     ///
     /// ```
-    /// use maxwell_spec::Spec;
+    /// use maxwell_spec::{Spec, describe};
     ///
-    /// let spec = Spec::describe("Stack", |s| {
+    /// let spec = describe("Stack", |s| {
     ///     s.it("starts empty", || {
     ///         let stack: Vec<i32> = Vec::new();
     ///         assert!(stack.is_empty());
@@ -162,238 +219,204 @@ impl<'a> Spec<'a> {
     /// ```
     pub fn describe<F>(description: impl Into<String>, f: F) -> Self
     where
-        F: FnOnce(&mut SpecBuilder<'a>),
+        F: FnOnce(&mut SpecBuilder),
     {
-        let mut builder = SpecBuilder { items: Vec::new() };
-        f(&mut builder);
-        Self {
-            description: Some(description.into()),
-            items: builder.items,
-        }
+        describe(description, f)
     }
 
-    /// Construct a described group with a per-example fixture.
+    /// Construct a named group with a per-example fixture created by `setup`.
     ///
-    /// `before_each` runs fresh for every example in the group and nested
-    /// groups. The example body receives `&mut C`. Fixtures are torn down by
-    /// `Drop`, after any explicit [`SpecWith::after_each`] hooks.
+    /// `setup` is an ordinary function pointer (for example `Stack::new`).
+    /// It is called once per example, including nested examples. The body
+    /// receives `&mut C`; teardown happens through `Drop` and any registered
+    /// [`SpecWith::after_each`] hooks.
     ///
     /// ```
-    /// use maxwell_spec::Spec;
+    /// use maxwell_spec::{Spec, describe_with};
     ///
+    /// #[derive(Default)]
     /// struct Stack(Vec<i32>);
     ///
-    /// let spec = Spec::describe_with(
-    ///     "Stack",
-    ///     || Stack(Vec::new()),
-    ///     |s| {
-    ///         s.it("starts empty", |stack| {
-    ///             assert!(stack.0.is_empty());
-    ///         });
-    ///         s.it("pushes", |stack| {
-    ///             stack.0.push(1);
-    ///             assert_eq!(stack.0, vec![1]);
-    ///         });
-    ///     },
-    /// );
+    /// fn new_stack() -> Stack {
+    ///     Stack::default()
+    /// }
+    ///
+    /// let spec = describe_with("Stack", new_stack, |s| {
+    ///     s.it("starts empty", |stack| {
+    ///         assert!(stack.0.is_empty());
+    ///     });
+    /// });
     /// spec.check().unwrap();
     /// ```
-    pub fn describe_with<C, B, F>(description: impl Into<String>, before_each: B, f: F) -> Self
+    pub fn describe_with<C, F>(description: impl Into<String>, setup: fn() -> C, f: F) -> Self
     where
-        C: 'a,
-        B: Fn() -> C + 'a,
-        F: FnOnce(&mut SpecWith<'a, C>),
+        C: 'static,
+        F: FnOnce(&mut SpecWith<C>),
     {
-        let mut group = SpecWith {
-            description: Some(description.into()),
-            before_each: Rc::new(before_each),
-            after_each: Rc::new(RefCell::new(Vec::new())),
-            items: Vec::new(),
-        };
-        f(&mut group);
-        group.into_spec()
+        describe_with(description, setup, f)
     }
 }
 
-/// Builder passed to [`Spec::describe`] and nested `describe` closures.
-pub struct SpecBuilder<'a> {
-    pub(crate) items: Vec<Item<'a>>,
+/// Construct a named group whose examples take no fixture.
+pub fn describe<F>(description: impl Into<String>, f: F) -> Spec
+where
+    F: FnOnce(&mut SpecBuilder),
+{
+    let mut builder = SpecBuilder { items: Vec::new() };
+    f(&mut builder);
+    Spec {
+        module: None,
+        description: Some(description.into()),
+        items: builder.items,
+    }
 }
 
-impl<'a> SpecBuilder<'a> {
-    /// Finish the builder as a description-less root spec.
-    pub fn into_spec(self) -> Spec<'a> {
+/// Construct a named group with a per-example fixture created by `setup`.
+///
+/// `setup` must be a function (function item or function pointer), not a
+/// capturing closure. This keeps each example independent and avoids storing
+/// borrowed state in the spec tree.
+pub fn describe_with<C, F>(description: impl Into<String>, setup: fn() -> C, f: F) -> Spec
+where
+    C: 'static,
+    F: FnOnce(&mut SpecWith<C>),
+{
+    let mut group = SpecWith::new(Some(description.into()), setup);
+    f(&mut group);
+    group.into_spec()
+}
+
+/// Construct an unnamed root group whose examples take no fixture.
+///
+/// With `#[maxwell::spec]`, the module path and suite function name already
+/// provide the outer description, so this is the natural top-level call:
+///
+/// ```
+/// use maxwell_spec::{Spec, group};
+///
+/// let spec = group(|s| {
+///     s.it("starts at zero", || assert_eq!(0, 0));
+/// });
+/// spec.check().unwrap();
+/// ```
+pub fn group<F>(f: F) -> Spec
+where
+    F: FnOnce(&mut SpecBuilder),
+{
+    let mut builder = SpecBuilder { items: Vec::new() };
+    f(&mut builder);
+    Spec {
+        module: None,
+        description: None,
+        items: builder.items,
+    }
+}
+
+/// Construct an unnamed root group with a per-example fixture created by
+/// `setup`. The module path and suite function name provide the outer group.
+pub fn group_with<C, F>(setup: fn() -> C, f: F) -> Spec
+where
+    C: 'static,
+    F: FnOnce(&mut SpecWith<C>),
+{
+    let mut group = SpecWith::new(None, setup);
+    f(&mut group);
+    group.into_spec()
+}
+
+/// Builder passed to [`describe`] and nested `describe` closures.
+pub struct SpecBuilder {
+    pub(crate) items: Vec<Item>,
+}
+
+impl SpecBuilder {
+    /// Finish the builder as an unnamed root spec.
+    pub fn into_spec(self) -> Spec {
         Spec {
+            module: None,
             description: None,
             items: self.items,
         }
     }
 
-    /// Add a nested described group.
+    /// Add a nested named group (same no-fixture context).
     pub fn describe<F>(&mut self, description: impl Into<String>, f: F)
     where
-        F: FnOnce(&mut SpecBuilder<'a>),
+        F: FnOnce(&mut SpecBuilder),
     {
-        self.items.push(Item::Group(Spec::describe(description, f)));
+        self.items.push(Item::Group(describe(description, f)));
     }
 
-    /// Add a nested group with its own typed fixture.
-    pub fn describe_with<C, B, F>(&mut self, description: impl Into<String>, before_each: B, f: F)
+    /// Add a nested group with its own typed fixture. The setup function is
+    /// called fresh for every example in the nested group.
+    pub fn describe_with<C, F>(&mut self, description: impl Into<String>, setup: fn() -> C, f: F)
     where
-        C: 'a,
-        B: Fn() -> C + 'a,
-        F: FnOnce(&mut SpecWith<'a, C>),
+        C: 'static,
+        F: FnOnce(&mut SpecWith<C>),
     {
-        self.items.push(Item::Group(Spec::describe_with(
-            description,
-            before_each,
-            f,
-        )));
+        self.items
+            .push(Item::Group(describe_with(description, setup, f)));
     }
 
     /// Add a normal example.
+    ///
+    /// The returned reference configures the example, for example
+    /// `.ignore("reason")`. The body is `FnOnce`, so it may move owned values.
     #[track_caller]
-    pub fn it<F, R>(&mut self, name: impl Into<String>, body: F)
+    pub fn it<F, R>(&mut self, name: impl Into<String>, body: F) -> &mut Example
     where
-        F: FnOnce() -> R + 'a,
-        R: IntoExampleResult,
+        F: FnOnce() -> R + 'static,
+        R: IntoExampleResult + 'static,
     {
-        let meta = ExampleMeta::new(name, Location::caller(), None, false, None);
+        let meta = ExampleMeta::new(name, &Location::caller());
         self.items
             .push(Item::Example(Example::from_body(meta, move || {
                 body().into_example_result()
             })));
-    }
-
-    /// Add a focused example. When any example in a spec is focused, only
-    /// focused examples run; the rest are reported as skipped/focused-out.
-    #[track_caller]
-    pub fn fit<F, R>(&mut self, name: impl Into<String>, body: F)
-    where
-        F: FnOnce() -> R + 'a,
-        R: IntoExampleResult,
-    {
-        let meta = ExampleMeta::new(name, Location::caller(), None, true, None);
-        self.items
-            .push(Item::Example(Example::from_body(meta, move || {
-                body().into_example_result()
-            })));
-    }
-
-    /// Add an example that must panic.
-    ///
-    /// The body's return value is ignored because a successful example must
-    /// diverge by panicking.
-    #[track_caller]
-    pub fn it_should_panic<F, R>(&mut self, name: impl Into<String>, body: F)
-    where
-        F: FnOnce() -> R + 'a,
-    {
-        let meta = ExampleMeta::new(name, Location::caller(), None, false, Some(None));
-        self.items
-            .push(Item::Example(Example::from_body(meta, move || {
-                let _ = body();
-                Ok(())
-            })));
-    }
-
-    /// Add an example that must panic with a message containing `expected`.
-    ///
-    /// The body's return value is ignored because a successful example must
-    /// diverge by panicking.
-    #[track_caller]
-    pub fn it_should_panic_with<F, R>(
-        &mut self,
-        name: impl Into<String>,
-        expected: impl Into<String>,
-        body: F,
-    ) where
-        F: FnOnce() -> R + 'a,
-    {
-        let meta = ExampleMeta::new(
-            name,
-            Location::caller(),
-            None,
-            false,
-            Some(Some(expected.into())),
-        );
-        self.items
-            .push(Item::Example(Example::from_body(meta, move || {
-                let _ = body();
-                Ok(())
-            })));
-    }
-
-    /// Add a pending example. The body is stored for type checking but never
-    /// executed. The default pending reason is `"pending"`.
-    #[track_caller]
-    pub fn pending<F, R>(&mut self, name: impl Into<String>, body: F)
-    where
-        F: FnOnce() -> R + 'a,
-    {
-        self.pending_with(name, "pending", body);
-    }
-
-    /// Add a pending example with an explicit reason.
-    #[track_caller]
-    pub fn pending_with<F, R>(
-        &mut self,
-        name: impl Into<String>,
-        reason: impl Into<String>,
-        body: F,
-    ) where
-        F: FnOnce() -> R + 'a,
-    {
-        let meta = ExampleMeta::new(name, Location::caller(), Some(reason.into()), false, None);
-        self.items
-            .push(Item::Example(Example::from_body(meta, move || {
-                let _ = body();
-                Ok(())
-            })));
-    }
-
-    /// Add a pending example using Hspec's `xit` spelling.
-    #[track_caller]
-    pub fn xit<F, R>(&mut self, name: impl Into<String>, body: F)
-    where
-        F: FnOnce() -> R + 'a,
-    {
-        self.pending_with(name, "xit", body);
+        match self.items.last_mut() {
+            Some(Item::Example(example)) => example,
+            _ => unreachable!("the example was just pushed"),
+        }
     }
 }
 
-type BeforeFn<'a, C> = Rc<dyn Fn() -> C + 'a>;
-type AfterFn<'a, C> = Rc<dyn Fn(&mut C) + 'a>;
-
-enum WithItem<'a, C> {
-    Example(ExampleWith<'a, C>),
-    Group(SpecWith<'a, C>),
-    Erased(Spec<'a>),
-}
-
-struct ExampleWith<'a, C> {
-    meta: ExampleMeta,
-    #[allow(clippy::type_complexity)]
-    body: Box<dyn FnOnce(&mut C) -> Result<(), String> + 'a>,
+enum WithItem<C> {
+    Example(Example),
+    Group(SpecWith<C>),
+    Erased(Spec),
 }
 
 /// Builder for a group with a typed per-example fixture `C`.
-pub struct SpecWith<'a, C> {
+///
+/// The fixture is created by the setup function passed to
+/// [`describe_with`], fresh for every example. Nested [`SpecWith::describe`]
+/// groups inherit the same fixture and hooks; [`SpecWith::describe_with`]
+/// starts an independent fixture scope.
+pub struct SpecWith<C> {
     description: Option<String>,
-    before_each: BeforeFn<'a, C>,
-    after_each: Rc<RefCell<Vec<AfterFn<'a, C>>>>,
-    items: Vec<WithItem<'a, C>>,
+    setup: fn() -> C,
+    after_each: Vec<fn(&mut C)>,
+    items: Vec<WithItem<C>>,
 }
 
-impl<'a, C: 'a> SpecWith<'a, C> {
+impl<C: 'static> SpecWith<C> {
+    fn new(description: Option<String>, setup: fn() -> C) -> Self {
+        Self {
+            description,
+            setup,
+            after_each: Vec::new(),
+            items: Vec::new(),
+        }
+    }
+
     /// Add a nested group that shares this group's fixture and hooks.
     pub fn describe<F>(&mut self, description: impl Into<String>, f: F)
     where
-        F: FnOnce(&mut SpecWith<'a, C>),
+        F: FnOnce(&mut SpecWith<C>),
     {
-        let mut child = SpecWith {
+        let mut child = Self {
             description: Some(description.into()),
-            before_each: self.before_each.clone(),
+            setup: self.setup,
             after_each: self.after_each.clone(),
             items: Vec::new(),
         };
@@ -402,190 +425,79 @@ impl<'a, C: 'a> SpecWith<'a, C> {
     }
 
     /// Add a nested group with an independent fixture type.
+    pub fn describe_with<C2, F>(&mut self, description: impl Into<String>, setup: fn() -> C2, f: F)
+    where
+        C2: 'static,
+        F: FnOnce(&mut SpecWith<C2>),
+    {
+        self.items
+            .push(WithItem::Erased(describe_with(description, setup, f)));
+    }
+
+    /// Register an explicit teardown function for every example in this
+    /// group. Hooks run after the example body, even after a panic, and before
+    /// the fixture's `Drop` implementation, in registration order.
+    pub fn after_each(&mut self, hook: fn(&mut C)) {
+        self.after_each.push(hook);
+    }
+
+    /// Add a normal example receiving `&mut C`.
     ///
-    /// The nested group does not inherit this group's fixture or hooks.
-    pub fn describe_with<C2, B, F>(&mut self, description: impl Into<String>, before_each: B, f: F)
-    where
-        C2: 'a,
-        B: Fn() -> C2 + 'a,
-        F: FnOnce(&mut SpecWith<'a, C2>),
-    {
-        let mut child = SpecWith {
-            description: Some(description.into()),
-            before_each: Rc::new(before_each),
-            after_each: Rc::new(RefCell::new(Vec::new())),
-            items: Vec::new(),
-        };
-        f(&mut child);
-        self.items.push(WithItem::Erased(child.into_spec()));
-    }
-
-    /// Register an explicit teardown hook for every example in this group.
-    ///
-    /// Hooks run after the example body, even when the body panics, and before
-    /// the fixture's `Drop` implementation. Hooks run in registration order.
-    pub fn after_each<F>(&mut self, hook: F)
-    where
-        F: Fn(&mut C) + 'a,
-    {
-        self.after_each.borrow_mut().push(Rc::new(hook));
-    }
-
-    /// Add a normal example receiving the fixture.
+    /// The returned reference configures the example, for example
+    /// `.ignore("reason")`.
     #[track_caller]
-    pub fn it<F, R>(&mut self, name: impl Into<String>, body: F)
+    pub fn it<F, R>(&mut self, name: impl Into<String>, body: F) -> &mut Example
     where
-        F: FnOnce(&mut C) -> R + 'a,
-        R: IntoExampleResult,
+        F: FnOnce(&mut C) -> R + 'static,
+        R: IntoExampleResult + 'static,
     {
-        let meta = ExampleMeta::new(name, Location::caller(), None, false, None);
-        self.push_example(meta, body);
-    }
-
-    /// Add a focused example receiving the fixture.
-    #[track_caller]
-    pub fn fit<F, R>(&mut self, name: impl Into<String>, body: F)
-    where
-        F: FnOnce(&mut C) -> R + 'a,
-        R: IntoExampleResult,
-    {
-        let meta = ExampleMeta::new(name, Location::caller(), None, true, None);
-        self.push_example(meta, body);
-    }
-
-    /// Add an example receiving the fixture that must panic.
-    ///
-    /// The body's return value is ignored because a successful example must
-    /// diverge by panicking.
-    #[track_caller]
-    pub fn it_should_panic<F, R>(&mut self, name: impl Into<String>, body: F)
-    where
-        F: FnOnce(&mut C) -> R + 'a,
-    {
-        let meta = ExampleMeta::new(name, Location::caller(), None, false, Some(None));
-        self.push_ignored_body(meta, body);
-    }
-
-    /// Add an example receiving the fixture that must panic with a message
-    /// containing `expected`.
-    ///
-    /// The body's return value is ignored because a successful example must
-    /// diverge by panicking.
-    #[track_caller]
-    pub fn it_should_panic_with<F, R>(
-        &mut self,
-        name: impl Into<String>,
-        expected: impl Into<String>,
-        body: F,
-    ) where
-        F: FnOnce(&mut C) -> R + 'a,
-    {
-        let meta = ExampleMeta::new(
-            name,
-            Location::caller(),
-            None,
-            false,
-            Some(Some(expected.into())),
-        );
-        self.push_ignored_body(meta, body);
-    }
-
-    /// Add a pending example receiving the fixture. The body is never run.
-    #[track_caller]
-    pub fn pending<F, R>(&mut self, name: impl Into<String>, body: F)
-    where
-        F: FnOnce(&mut C) -> R + 'a,
-    {
-        self.pending_with(name, "pending", body);
-    }
-
-    /// Add a pending example with an explicit reason.
-    #[track_caller]
-    pub fn pending_with<F, R>(
-        &mut self,
-        name: impl Into<String>,
-        reason: impl Into<String>,
-        body: F,
-    ) where
-        F: FnOnce(&mut C) -> R + 'a,
-    {
-        let meta = ExampleMeta::new(name, Location::caller(), Some(reason.into()), false, None);
-        self.push_ignored_body(meta, body);
-    }
-
-    /// Add a pending example using Hspec's `xit` spelling.
-    #[track_caller]
-    pub fn xit<F, R>(&mut self, name: impl Into<String>, body: F)
-    where
-        F: FnOnce(&mut C) -> R + 'a,
-    {
-        self.pending_with(name, "xit", body);
-    }
-
-    fn push_example<F, R>(&mut self, meta: ExampleMeta, body: F)
-    where
-        F: FnOnce(&mut C) -> R + 'a,
-        R: IntoExampleResult,
-    {
-        self.items.push(WithItem::Example(ExampleWith {
+        let meta = ExampleMeta::new(name, &Location::caller());
+        self.items.push(WithItem::Example(Example::from_typed(
             meta,
-            body: Box::new(move |ctx| body(ctx).into_example_result()),
-        }));
+            self.setup,
+            self.after_each.clone(),
+            move |ctx| body(ctx).into_example_result(),
+        )));
+        match self.items.last_mut() {
+            Some(WithItem::Example(example)) => example,
+            _ => unreachable!("the example was just pushed"),
+        }
     }
 
-    fn push_ignored_body<F, R>(&mut self, meta: ExampleMeta, body: F)
-    where
-        F: FnOnce(&mut C) -> R + 'a,
-    {
-        self.items.push(WithItem::Example(ExampleWith {
-            meta,
-            body: Box::new(move |ctx| {
-                let _ = body(ctx);
-                Ok(())
-            }),
-        }));
-    }
-
-    fn into_spec(self) -> Spec<'a> {
-        let description = self.description;
-        let before = self.before_each;
-        let after: Vec<AfterFn<'a, C>> = self.after_each.borrow().clone();
+    fn into_spec(self) -> Spec {
         let items = self
             .items
             .into_iter()
             .map(|item| match item {
-                WithItem::Example(example) => {
-                    let before = before.clone();
-                    let after = after.clone();
-                    let meta = example.meta;
-                    let body = example.body;
-                    let should_panic = meta.should_panic.clone();
-                    let run: ExampleRun<'a> = Box::new(move || {
-                        run_typed_example(before.as_ref(), &after, body, should_panic)
-                    });
-                    Item::Example(Example { meta, run })
-                }
+                WithItem::Example(example) => Item::Example(example),
                 WithItem::Group(child) => Item::Group(child.into_spec()),
                 WithItem::Erased(spec) => Item::Group(spec),
             })
             .collect();
-        Spec { description, items }
+        Spec {
+            module: None,
+            description: self.description,
+            items,
+        }
     }
 }
 
-fn run_typed_example<'a, C, F>(
-    before: &dyn Fn() -> C,
-    after: &[AfterFn<'a, C>],
+fn run_typed_example<C, F>(
+    setup: fn() -> C,
+    after: &[fn(&mut C)],
     body: F,
     should_panic: Option<Option<String>>,
 ) -> Result<(), String>
 where
     F: FnOnce(&mut C) -> Result<(), String>,
 {
-    let mut ctx = match catch_unwind(AssertUnwindSafe(before)) {
+    let mut ctx = match catch_unwind(AssertUnwindSafe(setup)) {
         Ok(ctx) => ctx,
         Err(payload) => {
-            return Err(format!("before_each panicked: {}", panic_message(payload)));
+            return Err(format!(
+                "fixture setup panicked: {}",
+                panic_message(payload)
+            ));
         }
     };
 

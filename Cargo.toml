@@ -14,6 +14,7 @@ members = [
   "crates/maxwell-prop-derive",
   "crates/maxwell-golden",
   "crates/maxwell-spec",
+  "crates/maxwell-spec-macros",
 ]
 
 [workspace.package]

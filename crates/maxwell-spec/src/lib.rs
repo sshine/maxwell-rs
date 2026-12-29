@@ -1,133 +1,107 @@
-//! Hspec-inspired specifications for Maxwell.
+//! Hspec-inspired specifications for Maxwell, written as ordinary functions.
 //!
-//! `maxwell-spec` provides a nested, declarative spec tree with per-group
-//! fixtures, pending/focused examples, and an in-process Hspec-style runner.
-//! When used through [`spec!`], every example is also a separate leaf in
-//! Maxwell's native harness: listing produces one [`TestInfo`] per example and
-//! running a single id executes only that example.
-//!
-//! # Declarative macro
+//! A suite is a function returning [`Spec`]. Grouping uses function calls
+//! ([`describe`], [`describe_with`], [`group`], [`group_with`]); examples are
+//! registered with `it` and configured through the returned [`Example`]
+//! reference. [`#[spec]`](macro@spec) registers the function's examples as
+//! separate native-harness leaves and uses the module path plus function name
+//! as the outer describe group.
 //!
 //! ```ignore
-//! use maxwell::spec::spec;
+//! use maxwell::spec::{Spec, describe_with};
+//! use maxwell::spec;
 //!
-//! spec! {
-//!     describe "Stack" {
-//!         it "starts empty" {
-//!             let stack: Vec<i32> = Vec::new();
-//!             assert!(stack.is_empty());
-//!         }
-//!         it "pushes" {
-//!             let mut stack = Vec::new();
-//!             stack.push(1);
-//!             assert_eq!(stack, vec![1]);
-//!         }
-//!         pending "pops" {
-//!             // Type-checked, but never executed.
-//!         }
+//! mod stack {
+//!     use super::*;
+//!
+//!     struct Stack(Vec<i32>);
+//!     impl Stack {
+//!         fn new() -> Self { Self(Vec::new()) }
+//!     }
+//!
+//!     #[spec]
+//!     fn behaviour() -> Spec {
+//!         describe_with("Stack", Stack::new, |stack| {
+//!             stack.it("starts empty", |stack| {
+//!                 assert!(stack.0.is_empty());
+//!             });
+//!
+//!             stack.it("pushes", |stack| {
+//!                 stack.0.push(1);
+//!                 assert_eq!(stack.0, vec![1]);
+//!             });
+//!
+//!             stack
+//!                 .it("pops", |stack| {
+//!                     stack.0.push(1);
+//!                     assert_eq!(stack.0.pop(), Some(1));
+//!                 })
+//!                 .ignore("not implemented yet");
+//!
+//!             stack.describe("popping", |popping| {
+//!                 popping.it("returns the last value", |stack| {
+//!                     stack.0.extend([1, 2]);
+//!                     assert_eq!(stack.0.pop(), Some(2));
+//!                 });
+//!             });
+//!         })
 //!     }
 //! }
-//!
-//! maxwell::main!();
 //! ```
 //!
-//! The macro expands to a native-harness [`Registration`] using `linkme`, so
-//! each example is listed as `TestKind::Spec` with an id like
-//! `my_crate::tests::Stack::pushes` and a display name `Stack > pushes`.
-//! Listing never executes example bodies.
+//! # Ownership
 //!
-//! # Builder API
+//! * Group closures passed to `describe` run immediately while the spec is
+//!   being built. They may borrow local setup code freely.
+//! * Example bodies are stored in the tree and run later, so they are
+//!   `FnOnce + 'static`. They can move owned values in, but cannot borrow
+//!   stack locals. For complex state, put it in a fixture type returned by a
+//!   `setup` function (for example `Stack::new`) and write the example against
+//!   `&mut Stack`. Each example receives a fresh fixture.
+//! * `setup` and `after_each` take function pointers, not capturing closures.
+//!   There is no shared closure state between examples, which matters because
+//!   each example can run in its own process.
+//! * Teardown is `Drop` on the fixture plus optional `after_each` functions.
+//!   Hooks run even when the example panics.
 //!
-//! ```
-//! use maxwell_spec::Spec;
+//! # Assertions
 //!
-//! let spec = Spec::describe("Stack", |s| {
-//!     s.it("starts empty", || {
-//!         let stack: Vec<i32> = Vec::new();
-//!         assert!(stack.is_empty());
-//!     });
-//!     s.it("pushes", || {
-//!         let mut stack = Vec::new();
-//!         stack.push(1);
-//!         assert_eq!(stack, vec![1]);
-//!     });
-//! });
-//! spec.check().unwrap();
-//! ```
+//! The standard `assert!`, `assert_eq!` and `assert_ne!` macros are not
+//! rewritten. A panic is caught and reported with the example path and source
+//! location; `assert_eq!` already includes both values. Use helper functions
+//! for domain-specific comparison messages.
 //!
-//! ## Typed fixtures and teardown
+//! # Ignoring examples
 //!
-//! [`Spec::describe_with`] constructs a fresh fixture per example and passes it
-//! to each body by mutable reference. Teardown happens through `Drop`; explicit
-//! [`SpecWith::after_each`] hooks run after the body even if it panicked, in
-//! registration order, and before the fixture is dropped.
-//!
-//! ```
-//! use maxwell_spec::Spec;
-//! use std::cell::RefCell;
-//! use std::rc::Rc;
-//!
-//! let events = Rc::new(RefCell::new(Vec::new()));
-//! let events_for_fixture = events.clone();
-//!
-//! struct Fixture {
-//!     events: Rc<RefCell<Vec<&'static str>>>,
-//! }
-//!
-//! impl Drop for Fixture {
-//!     fn drop(&mut self) {
-//!         self.events.borrow_mut().push("drop");
-//!     }
-//! }
-//!
-//! let spec = Spec::describe_with(
-//!     "With fixture",
-//!     move || Fixture { events: events_for_fixture.clone() },
-//!     |s| {
-//!         let events = events.clone();
-//!         s.after_each(move |fixture| {
-//!             fixture.events.borrow_mut().push("after_each");
-//!         });
-//!         s.it("uses the fixture", |fixture| {
-//!             fixture.events.borrow_mut().push("body");
-//!         });
-//!     },
-//! );
-//! spec.check().unwrap();
-//! assert_eq!(*events.borrow(), vec!["body", "after_each", "drop"]);
-//! ```
-//!
-//! ## Pending, focus and panic capture
-//!
-//! - `pending` / `pending_with` / `xit` are listed as ignored and reported as
-//!   pending (skipped), never failed.
-//! - `fit` (or `focused` examples in a group) focuses an example. If any
-//!   example in a spec tree is focused, all non-focused examples are listed as
-//!   ignored/focused-out and reported as skipped both in-process and by the
-//!   native harness.
-//! - Panics in example bodies, fixtures, teardown hooks and `Drop` are caught
-//!   and reported as failures with the example name and declaration location.
-//!   There is no backtrace.
-//! - Examples may return `()` or `Result<(), E>` where `E: Debug`.
-//! - `it_should_panic` and `it_should_panic_with` mirror `#[should_panic]`.
-//! - An empty spec (zero examples) is an error from [`Spec::check`].
-//!
-//! # Native harness wiring
-//!
-//! `spec!` only refers to `maxwell_spec`'s own `__private` re-exports, so
-//! `maxwell-spec` does not depend on the `maxwell` facade. A facade can
-//! re-export this crate (for example as `maxwell::spec`) and re-export the
-//! `spec!` macro at the root if desired; `$crate` paths continue to work from
-//! downstream crates.
+//! Mark an example with `.ignore("reason")`, matching `#[ignore = "..."]` on
+//! ordinary tests. The reason is shown in reports and stored as the harness
+//! `ignore_reason`; there are no separate `pending`, `xit` or `focus` verbs.
+
+extern crate self as maxwell_spec;
 
 mod failure;
 mod run;
 mod spec;
 
 pub use failure::{SpecCounts, SpecFailure, SpecFailureDetail};
-pub use spec::{IntoExampleResult, Spec, SpecBuilder, SpecWith};
+pub use spec::{
+    Example, IntoExampleResult, Spec, SpecBuilder, SpecWith, describe, describe_with, group,
+    group_with,
+};
 
-/// Implementation details used by [`spec!`]. Not a stable API.
+/// Registers a function returning [`Spec`] as a native Maxwell specification.
+///
+/// The function's module path and name become the outer group, and every
+/// example in the returned tree is registered as a separate leaf. Listing
+/// rebuilds the tree but never executes example bodies. The suite function
+/// should therefore construct specs without side effects; its example bodies
+/// are what run tests.
+///
+/// Available as `#[maxwell::spec]`, or as `#[spec]` after importing the
+/// attribute (`use maxwell::spec;`).
+pub use maxwell_spec_macros::spec;
+
+/// Implementation details for the attribute macro. Not a stable API.
 #[doc(hidden)]
 pub mod __private {
     pub use crate::Spec;
@@ -135,112 +109,14 @@ pub mod __private {
     pub use linkme::distributed_slice;
     pub use maxwell_core::{RunReport, TestInfo};
     pub use maxwell_harness::{REGISTRATIONS, Registration};
-}
 
-/// Declare a Maxwell specification in a module.
-///
-/// Supported declarations inside a `spec! { ... }` block:
-///
-/// - `describe "name" { ... }` for nested groups
-/// - `it "name" { ... }` for examples
-/// - `fit "name" { ... }` for focused examples
-/// - `pending "name" { ... }`, `pending "name" "reason" { ... }` and
-///   `pending "name";` for pending examples
-/// - `xit "name" { ... }` for pending examples
-///
-/// The macro must be invoked at module scope. It expands to a linker-collected
-/// [`maxwell_harness::Registration`] whose listing returns one
-/// [`maxwell_core::TestInfo`] per example and whose run function executes only
-/// the requested example. Example bodies are never run while listing.
-#[macro_export]
-macro_rules! spec {
-    ($($declarations:tt)*) => {
-        const _: () = {
-            fn __maxwell_spec_build() -> $crate::Spec<'static> {
-                let mut __maxwell_spec_root: $crate::SpecBuilder<'static> =
-                    $crate::Spec::builder();
-                $crate::__maxwell_spec_decls!(__maxwell_spec_root; $($declarations)*);
-                __maxwell_spec_root.into_spec()
-            }
+    /// Build the listing for a suite function.
+    pub fn list_spec(spec: &Spec) -> Vec<TestInfo> {
+        spec.test_infos("")
+    }
 
-            fn __maxwell_spec_list() -> ::std::vec::Vec<$crate::__private::TestInfo> {
-                __maxwell_spec_build().test_infos(::core::module_path!())
-            }
-
-            fn __maxwell_spec_run(
-                id: &str,
-            ) -> ::core::option::Option<$crate::__private::RunReport> {
-                __maxwell_spec_build().run_harness(id, ::core::module_path!())
-            }
-
-            #[$crate::__private::distributed_slice($crate::__private::REGISTRATIONS)]
-            #[linkme(crate = $crate::__private::linkme)]
-            static __MAXWELL_SPEC_REGISTRATION: $crate::__private::Registration =
-                $crate::__private::Registration {
-                    list: __maxwell_spec_list,
-                    run: __maxwell_spec_run,
-                    harness_guard: {
-                        unsafe extern "Rust" {
-                            static __maxwell_harness_present: u8;
-                        }
-                        // SAFETY: the symbol is emitted by `maxwell::main!()`.
-                        // Referencing it makes a missing harness a link error.
-                        static HARNESS_GUARD: &'static u8 =
-                            unsafe { &__maxwell_harness_present };
-                        HARNESS_GUARD
-                    },
-                };
-        };
-    };
-}
-
-/// Implementation details for [`spec!`]. Not a stable API.
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __maxwell_spec_decls {
-    ($s:ident;) => {};
-
-    ($s:ident; describe $name:literal { $($inner:tt)* } $($rest:tt)*) => {
-        $s.describe($name, |__maxwell_spec_inner| {
-            $crate::__maxwell_spec_decls!(__maxwell_spec_inner; $($inner)*);
-        });
-        $crate::__maxwell_spec_decls!($s; $($rest)*);
-    };
-
-    ($s:ident; it $name:literal $body:block $($rest:tt)*) => {
-        $s.it($name, || $body);
-        $crate::__maxwell_spec_decls!($s; $($rest)*);
-    };
-
-    ($s:ident; fit $name:literal $body:block $($rest:tt)*) => {
-        $s.fit($name, || $body);
-        $crate::__maxwell_spec_decls!($s; $($rest)*);
-    };
-
-    ($s:ident; pending $name:literal $reason:literal $body:block $($rest:tt)*) => {
-        $s.pending_with($name, $reason, || $body);
-        $crate::__maxwell_spec_decls!($s; $($rest)*);
-    };
-
-    ($s:ident; pending $name:literal $body:block $($rest:tt)*) => {
-        $s.pending($name, || $body);
-        $crate::__maxwell_spec_decls!($s; $($rest)*);
-    };
-
-    ($s:ident; pending $name:literal; $($rest:tt)*) => {
-        $s.pending_with($name, "pending", || ());
-        $crate::__maxwell_spec_decls!($s; $($rest)*);
-    };
-
-    ($s:ident; xit $name:literal $body:block $($rest:tt)*) => {
-        $s.xit($name, || $body);
-        $crate::__maxwell_spec_decls!($s; $($rest)*);
-    };
-
-    ($s:ident; $($bad:tt)+) => {
-        ::core::compile_error!(::core::concat!(
-            "unrecognised spec declaration: ",
-            ::core::stringify!($($bad)+)
-        ));
-    };
+    /// Run one example of a suite function by harness id.
+    pub fn run_spec(spec: Spec, id: &str) -> Option<RunReport> {
+        spec.run_harness(id, "")
+    }
 }

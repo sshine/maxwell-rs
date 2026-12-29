@@ -1,4 +1,3 @@
-use maxwell::spec::spec;
 use maxwell::test;
 
 #[test]
@@ -21,23 +20,43 @@ fn greeting_golden() -> Result<(), maxwell::golden::GoldenFailure> {
     maxwell::golden::assert_text("tests/golden/greeting.txt", "hello, maxwell\n")
 }
 
-spec! {
-    describe "A vector stack" {
-        it "starts empty" {
-            let stack: Vec<i32> = Vec::new();
-            assert!(stack.is_empty());
-        }
+mod stack {
+    use maxwell::spec;
+    use maxwell::spec::Spec;
 
-        it "pushes and pops" {
-            let mut stack = Vec::new();
-            stack.push(7);
-            assert_eq!(stack.pop(), Some(7));
-        }
+    pub(super) struct Stack(pub Vec<i32>);
 
-        pending "reports its length" {
-            let stack = vec![1, 2, 3];
-            assert_eq!(stack.len(), 3);
-        }
+    fn new_stack() -> Stack {
+        Stack(Vec::new())
+    }
+
+    fn after(stack: &mut Stack) {
+        assert!(stack.0.len() <= 1, "fixture leaked between examples");
+    }
+
+    #[spec]
+    fn behaviour() -> Spec {
+        spec::group_with(new_stack, |stack| {
+            stack.after_each(after);
+
+            stack.it("starts empty", |stack| {
+                assert!(stack.0.is_empty());
+            });
+
+            stack.describe("pushing and popping", |group| {
+                group.it("pushes and pops", |stack| {
+                    stack.0.push(7);
+                    assert_eq!(stack.0.pop(), Some(7));
+                });
+            });
+
+            stack
+                .it("reports its length", |stack| {
+                    stack.0.extend([1, 2, 3]);
+                    assert_eq!(stack.0.len(), 3);
+                })
+                .ignore("length reporting is not implemented yet");
+        })
     }
 }
 

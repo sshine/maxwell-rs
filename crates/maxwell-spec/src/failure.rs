@@ -8,8 +8,7 @@ pub struct SpecCounts {
     pub total: usize,
     pub passed: usize,
     pub failed: usize,
-    pub pending: usize,
-    pub skipped: usize,
+    pub ignored: usize,
 }
 
 /// One failed example in an in-process spec run.

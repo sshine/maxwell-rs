@@ -10,13 +10,6 @@ use maxwell_core::{RunReport, Status, TestInfo, TestKind};
 use crate::failure::{SpecCounts, SpecFailure, SpecFailureDetail};
 use crate::spec::{Example, ExampleMeta, Item, Spec, panic_message};
 
-fn any_focus(spec: &Spec<'_>) -> bool {
-    spec.items.iter().any(|item| match item {
-        Item::Example(example) => example.meta.focused,
-        Item::Group(group) => any_focus(group),
-    })
-}
-
 fn make_id(module: &str, segments: &[String]) -> String {
     let path = segments.join("::");
     if module.is_empty() {
@@ -34,45 +27,30 @@ fn format_failure(full_name: &str, meta: &ExampleMeta, raw: &str) -> String {
     }
 }
 
-fn collect_infos<'a>(
-    spec: &Spec<'a>,
-    module: &str,
-    segments: &mut Vec<String>,
-    any_focus: bool,
-    out: &mut Vec<TestInfo>,
-) {
+fn collect_infos(spec: &Spec, module: &str, segments: &mut Vec<String>, out: &mut Vec<TestInfo>) {
     if let Some(description) = &spec.description {
         segments.push(description.clone());
     }
     for item in &spec.items {
         match item {
             Item::Example(example) => {
-                segments.push(example.meta.name.clone());
+                let meta = example.meta.borrow();
+                segments.push(meta.name.clone());
                 let full_name = segments.join(" > ");
                 let id = make_id(module, segments);
                 let mut info = TestInfo::new(id, full_name, module);
                 info.kind = TestKind::Spec;
-                info.file = example.meta.file.clone();
-                info.line = example.meta.line;
-                info.should_panic = example.meta.should_panic.is_some();
-
-                let reason = if let Some(reason) = &example.meta.pending {
-                    Some(reason.clone())
-                } else if any_focus && !example.meta.focused {
-                    Some("focused out (another example is focused)".to_string())
-                } else {
-                    None
-                };
-                if let Some(reason) = reason {
+                info.file = meta.file.clone();
+                info.line = meta.line;
+                info.should_panic = meta.should_panic.is_some();
+                if let Some(reason) = &meta.ignored {
                     info.ignored = true;
-                    info.ignore_reason = Some(reason);
+                    info.ignore_reason = Some(reason.clone());
                 }
                 out.push(info);
                 segments.pop();
             }
-            Item::Group(group) => {
-                collect_infos(group, module, segments, any_focus, out);
-            }
+            Item::Group(group) => collect_infos(group, module, segments, out),
         }
     }
     if spec.description.is_some() {
@@ -83,23 +61,14 @@ fn collect_infos<'a>(
 enum LeafOutcome {
     Passed { duration_us: u64 },
     Failed { message: String, duration_us: u64 },
-    Pending { reason: String },
-    FocusedOut,
+    Ignored { reason: String },
 }
 
-fn execute_run<'a>(
-    run: crate::spec::ExampleRun<'a>,
-    pending: Option<&str>,
-    focused: bool,
-    any_focus: bool,
-) -> LeafOutcome {
-    if let Some(reason) = pending {
-        return LeafOutcome::Pending {
+fn execute_run(run: crate::spec::ExampleRun, ignored: Option<&str>) -> LeafOutcome {
+    if let Some(reason) = ignored {
+        return LeafOutcome::Ignored {
             reason: reason.to_string(),
         };
-    }
-    if any_focus && !focused {
-        return LeafOutcome::FocusedOut;
     }
     let started = Instant::now();
     let outcome = catch_unwind(AssertUnwindSafe(run));
@@ -147,21 +116,15 @@ fn report_for_example(
             stdout: String::new(),
             stderr: String::new(),
         },
-        LeafOutcome::Pending { reason } => RunReport {
+        LeafOutcome::Ignored { reason } => RunReport {
             id: id.to_string(),
             name: full_name.to_string(),
             status: Status::Skipped,
-            message: format!("pending: {reason}"),
-            duration_ms: 0,
-            duration_us: None,
-            stdout: String::new(),
-            stderr: String::new(),
-        },
-        LeafOutcome::FocusedOut => RunReport {
-            id: id.to_string(),
-            name: full_name.to_string(),
-            status: Status::Skipped,
-            message: "focused out: another example is focused".to_string(),
+            message: if reason.is_empty() {
+                "ignored".to_string()
+            } else {
+                format!("ignored: {reason}")
+            },
             duration_ms: 0,
             duration_us: None,
             stdout: String::new(),
@@ -170,25 +133,27 @@ fn report_for_example(
     }
 }
 
-impl<'a> Spec<'a> {
+impl Spec {
     /// Metadata for the native harness: one `TestInfo` per example, with
-    /// `TestKind::Spec` and ids `<module>::<describe path>::<example>`.
+    /// `TestKind::Spec`.
     ///
-    /// Example bodies are never executed while listing.
+    /// The effective module is this spec's [`Spec::with_module`] value when
+    /// set, otherwise the `module` argument. Example bodies are never executed
+    /// while listing.
     pub fn test_infos(&self, module: &str) -> Vec<TestInfo> {
-        let any_focus = any_focus(self);
+        let effective = self.module.as_deref().unwrap_or(module);
         let mut out = Vec::new();
         let mut segments = Vec::new();
-        collect_infos(self, module, &mut segments, any_focus, &mut out);
+        collect_infos(self, effective, &mut segments, &mut out);
         out
     }
 
     /// Run a single example by its harness id. Returns `None` when this spec
     /// tree does not contain that id.
     pub fn run_harness(self, id: &str, module: &str) -> Option<RunReport> {
-        let any_focus = any_focus(&self);
+        let effective = self.module.as_deref().unwrap_or(module).to_string();
         let mut segments = Vec::new();
-        self.run_harness_inner(id, module, &mut segments, any_focus)
+        self.run_harness_inner(id, &effective, &mut segments)
     }
 
     fn run_harness_inner(
@@ -196,9 +161,12 @@ impl<'a> Spec<'a> {
         target_id: &str,
         module: &str,
         segments: &mut Vec<String>,
-        any_focus: bool,
     ) -> Option<RunReport> {
-        let Spec { description, items } = self;
+        let Spec {
+            module: _,
+            description,
+            items,
+        } = self;
         if let Some(description) = &description {
             segments.push(description.clone());
         }
@@ -206,12 +174,12 @@ impl<'a> Spec<'a> {
             match item {
                 Item::Example(example) => {
                     let Example { meta, run } = example;
+                    let meta = meta.borrow().clone();
                     segments.push(meta.name.clone());
                     let full_name = segments.join(" > ");
                     let id = make_id(module, segments);
                     if id == target_id {
-                        let outcome =
-                            execute_run(run, meta.pending.as_deref(), meta.focused, any_focus);
+                        let outcome = execute_run(run, meta.ignored.as_deref());
                         let report = report_for_example(&id, &full_name, &meta, outcome);
                         segments.pop();
                         if description.is_some() {
@@ -222,9 +190,7 @@ impl<'a> Spec<'a> {
                     segments.pop();
                 }
                 Item::Group(group) => {
-                    if let Some(report) =
-                        group.run_harness_inner(target_id, module, segments, any_focus)
-                    {
+                    if let Some(report) = group.run_harness_inner(target_id, module, segments) {
                         if description.is_some() {
                             segments.pop();
                         }
@@ -244,8 +210,7 @@ impl<'a> Spec<'a> {
     ///
     /// Returns `Ok(())` when no example failed and the spec is non-empty.
     /// Returns `Err(SpecFailure)` when any example failed or when the spec
-    /// contains zero examples. Pending and focused-out examples are skipped,
-    /// not failures.
+    /// contains zero examples. Ignored examples are skipped, not failures.
     pub fn check(self) -> Result<(), SpecFailure> {
         let mut stdout = std::io::stdout().lock();
         self.check_to(&mut stdout)
@@ -258,24 +223,22 @@ impl<'a> Spec<'a> {
 
     /// Like [`Spec::check`], but writes the human-readable report to `out`.
     pub fn check_to<W: Write>(self, out: &mut W) -> Result<(), SpecFailure> {
-        let any_focus = any_focus(&self);
         let mut execution = Execution {
             output: String::new(),
             counts: SpecCounts::default(),
             failures: Vec::new(),
         };
         let mut segments = Vec::new();
-        execution.execute_spec(self, any_focus, 0, &mut segments);
+        execution.execute_spec(self, 0, &mut segments);
 
         execution.write_failures();
         let _ = writeln!(
             execution.output,
-            "\n{} examples: {} passed, {} failed, {} pending, {} skipped",
+            "\n{} examples: {} passed, {} failed, {} ignored",
             execution.counts.total,
             execution.counts.passed,
             execution.counts.failed,
-            execution.counts.pending,
-            execution.counts.skipped
+            execution.counts.ignored,
         );
 
         let failure = if execution.counts.total == 0 {
@@ -304,14 +267,18 @@ struct Execution {
 }
 
 impl Execution {
-    fn execute_spec<'a>(
-        &mut self,
-        spec: Spec<'a>,
-        any_focus: bool,
-        depth: usize,
-        segments: &mut Vec<String>,
-    ) {
-        let Spec { description, items } = spec;
+    fn execute_spec(&mut self, spec: Spec, depth: usize, segments: &mut Vec<String>) {
+        let Spec {
+            module,
+            description,
+            items,
+        } = spec;
+        let mut depth = depth;
+        if let Some(module) = &module {
+            let _ = writeln!(self.output, "{}{}", "  ".repeat(depth), module);
+            segments.push(module.clone());
+            depth += 1;
+        }
         let child_depth = if let Some(description) = &description {
             let _ = writeln!(self.output, "{}{}", "  ".repeat(depth), description);
             segments.push(description.clone());
@@ -324,11 +291,11 @@ impl Execution {
             match item {
                 Item::Example(example) => {
                     let Example { meta, run } = example;
+                    let meta = meta.borrow().clone();
                     segments.push(meta.name.clone());
                     let full_name = segments.join(" > ");
                     let indent = "  ".repeat(child_depth);
-                    let outcome =
-                        execute_run(run, meta.pending.as_deref(), meta.focused, any_focus);
+                    let outcome = execute_run(run, meta.ignored.as_deref());
                     self.counts.total += 1;
                     match outcome {
                         LeafOutcome::Passed { .. } => {
@@ -345,36 +312,31 @@ impl Execution {
                                 line: meta.line,
                             });
                         }
-                        LeafOutcome::Pending { reason } => {
-                            self.counts.pending += 1;
-                            if reason.is_empty() || reason == "pending" {
-                                let _ = writeln!(self.output, "{indent}- pending: {}", meta.name);
+                        LeafOutcome::Ignored { reason } => {
+                            self.counts.ignored += 1;
+                            if reason.is_empty() {
+                                let _ = writeln!(self.output, "{indent}- {}", meta.name);
                             } else {
                                 let _ = writeln!(
                                     self.output,
-                                    "{indent}- pending: {} ({reason})",
+                                    "{indent}- {} (ignored: {reason})",
                                     meta.name
                                 );
                             }
-                        }
-                        LeafOutcome::FocusedOut => {
-                            self.counts.skipped += 1;
-                            let _ = writeln!(
-                                self.output,
-                                "{indent}- skipped: {} (focused out)",
-                                meta.name
-                            );
                         }
                     }
                     segments.pop();
                 }
                 Item::Group(group) => {
-                    self.execute_spec(group, any_focus, child_depth, segments);
+                    self.execute_spec(group, child_depth, segments);
                 }
             }
         }
 
         if description.is_some() {
+            segments.pop();
+        }
+        if module.is_some() {
             segments.pop();
         }
     }

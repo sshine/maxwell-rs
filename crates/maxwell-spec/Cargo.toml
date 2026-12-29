@@ -8,4 +8,5 @@ rust-version.workspace = true
 [dependencies]
 maxwell-core = { path = "../maxwell-core" }
 maxwell-harness = { path = "../maxwell-harness" }
+maxwell-spec-macros = { path = "../maxwell-spec-macros" }
 linkme.workspace = true

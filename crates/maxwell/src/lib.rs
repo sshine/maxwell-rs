@@ -26,6 +26,12 @@ pub use maxwell_golden as golden;
 pub use maxwell_prop as prop;
 #[cfg(feature = "spec")]
 pub use maxwell_spec as spec;
+/// Attribute macro for function-built specs. It shares its name with the
+/// `spec` module because Rust resolves attributes in the macro namespace and
+/// modules/types in the type namespace: `use maxwell::spec;` brings both into
+/// scope, so `#[spec]` and `spec::Spec` work together.
+#[cfg(feature = "spec")]
+pub use maxwell_spec::spec;
 
 /// Names imported by most test modules.
 ///

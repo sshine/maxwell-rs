@@ -46,7 +46,7 @@ See [`crates/maxwell-example/`](./crates/maxwell-example/) for example usage.
 | `maxwell-prop-macros` | Proc-macro implementation of `prop!` and `for_all!`. |
 | `maxwell-prop-derive` | `#[derive(Validate, GenUnchecked, GenValid)]`. |
 | `maxwell-golden` | Golden comparison, diffs, candidates and accept mode. |
-| `maxwell-spec` | Spec-style builder and `spec!` macro with per-example harness registration. |
+| `maxwell-spec` | Function-built specs with `describe`/`describe_with` calls, typed setup functions and the `#[spec]` attribute. |
 | `maxwell-example` | A library whose unit tests use `[lib] harness = false`, demonstrating replacement of the libtest harness. |
 
 ## Native tests
@@ -516,44 +516,89 @@ exceed four million cells. Atomic writes do not explicitly `fsync`.
 
 ## Spec style
 
-`spec!` declares nested Spec-style groups; each example becomes a separate
-native harness leaf with a `describe` path in its display name:
+Specs are ordinary functions returning `Spec`. Groups come from `describe` /
+`describe_with` calls, examples from `it`, and the `#[spec]` attribute registers
+each example as its own harness leaf:
 
 ```rust
-use maxwell::spec::spec;
+use maxwell::spec::{self, Spec};
 
-spec! {
-    describe "A vector stack" {
-        it "starts empty" {
-            let stack: Vec<i32> = Vec::new();
-            assert!(stack.is_empty());
-        }
-        it "pushes and pops" {
-            let mut stack = Vec::new();
-            stack.push(7);
-            assert_eq!(stack.pop(), Some(7));
-        }
-        pending "reports its length" {
-            assert_eq!(vec![1, 2, 3].len(), 3);
-        }
+mod stack {
+    use super::*;
+
+    struct Stack(Vec<i32>);
+
+    fn new_stack() -> Stack {
+        Stack(Vec::new())
+    }
+
+    fn after(stack: &mut Stack) {
+        assert!(stack.0.len() <= 1, "fixture leaked between examples");
+    }
+
+    #[spec]
+    fn behaviour() -> Spec {
+        spec::group_with(new_stack, |stack| {
+            stack.after_each(after);
+
+            stack.it("starts empty", |stack| {
+                assert!(stack.0.is_empty());
+            });
+
+            stack.describe("pushing and popping", |group| {
+                group.it("pushes and pops", |stack| {
+                    stack.0.push(7);
+                    assert_eq!(stack.0.pop(), Some(7));
+                });
+            });
+
+            stack
+                .it("reports its length", |stack| {
+                    stack.0.extend([1, 2, 3]);
+                    assert_eq!(stack.0.len(), 3);
+                })
+                .ignore("length reporting is not implemented yet");
+        })
     }
 }
 
 maxwell::main!();
 ```
 
-The builder API (`Spec::describe`, `Spec::describe_with`, `it`, `fit`, `pending`, `xit`,
-`after_each`, `it_should_panic*`, `Spec::check`) additionally supports per-group typed `before_each`
-fixtures: a fresh fixture is made for each example, passed by mutable reference, and dropped after
-teardown hooks. Teardown runs even after panics. Pending examples are skipped; if anything is
-focused, other examples are skipped as focused-out. An empty spec fails. Examples return `()` or
-`Result<(), E: Debug>`; panics are captured with the example name and location.
+The module path and suite function name form the outer group
+(`stack::behaviour`), so `#[spec]` is the only macro needed. `use
+maxwell::spec;` imports both the module and the attribute: Rust resolves `spec`
+in the type namespace for `spec::group_with` and in the macro namespace for
+`#[spec]`; `#[maxwell::spec]` and `#[maxwell_spec::spec]` also work.
 
-Limits: `spec!` covers plain examples, focus, pending and result-returning bodies; typed fixtures,
-`after_each` and should-panic options are builder-only. Macro examples record the macro invocation
-line rather than each declaration. `after_each` hooks are shared `Fn` closures taking `&mut
-Fixture`. There is no `before_all` or Gherkin layer. The in-process `Spec::check` renderer is
-separate from the process-per-example native runner.
+Naming and ownership rules:
+
+- `describe(name, |group| ...)` and `describe_with(name, setup, |group| ...)`
+  are free functions; `group` / `group_with` make an unnamed root when the
+  module path already provides the description. `Spec::describe*` methods are
+  equivalent.
+- `setup` and `after_each` take function pointers such as `Stack::new`, not
+  capturing closures. Each example gets a fresh fixture by value and receives
+  `&mut C`. Teardown is `Drop` plus hooks, which run even after a panic.
+- Group closures run immediately while building the tree and may borrow local
+  setup values. Example bodies are stored for later, are `FnOnce + 'static`,
+  and can move owned values in. Complex test state belongs in the fixture type
+  rather than in captured locals; this also keeps examples independent when
+  each runs in its own process.
+- `.ignore("reason")` matches `#[ignore = "..."]`. The reason is shown in
+  reports and stored as `ignore_reason` on the harness leaf. There are no
+  separate `pending`, `xit` or `focus` verbs.
+- Built-in `assert!`, `assert_eq!` and `assert_ne!` are used as written. The
+  spec runner catches the panic and adds the example path and source location;
+  `assert_eq!` already reports both values. Assertion macros are not rewritten.
+- Examples return `()` or `Result<(), E: Debug + Display>`. An empty spec is an
+  error. `Spec::check` renders the tree in-process; the `#[spec]` attribute
+  projects the same tree to one harness leaf per example.
+
+Limits: there is no `before_all` or Gherkin layer, no focus shortcut (filter
+the leaf instead), and a suite function is called both to list and to run
+leaves, so it should only build the tree. The in-process `Spec::check` renderer
+is separate from the process-per-example native runner.
 
 ## How to use this repository
 
