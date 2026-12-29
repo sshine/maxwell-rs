@@ -60,9 +60,6 @@ dependencies = [
 [[package]]
 name = "maxwell-golden"
 version = "0.1.0"
-dependencies = [
- "maxwell-core",
-]
 
 [[package]]
 name = "maxwell-harness"
