@@ -159,9 +159,21 @@ named group. Doctests remain with `cargo test --doc`.
 
 ## Property testing
 
-`maxwell-prop` provides explicit, composable generators with integrated
-shrinking. Generators may be written without macros using `Gen::for_all`,
-`Property::and_then` and `Property::assert`:
+`maxwell-prop` implements Hedgehog-style property testing: properties generate
+values explicitly, shrink failures through integrated trees, and report enough
+context to reproduce them. The core is available without macros through
+`Gen::for_all`, `Property::and_then` and `Property::assert`; `prop!` and
+`for_all!` add sequential binding as an optional convenience.
+
+### Explicit generators
+
+Generators are composable `Gen<T>` values rather than implicit reflection.
+Primitive generators accept `Range`s whose bounds grow with test size
+(`constant`, `linear`, `linear_from`, `exponential`, `exponential_from`), and
+combinators cover vectors, strings, options, results, tuples, sets and maps
+plus `filter`, `filter_map`, `flat_map`, `choice`, `frequency`, `recursive`,
+`prune` and `shrink_with`. Inside `prop!`/`for_all!`, `gen` is rewritten to
+Rust 2024's `r#gen`; outside, import `maxwell::prop::r#gen`.
 
 ```rust
 use maxwell::prop::{Config, Property, r#gen, range};
@@ -181,94 +193,257 @@ let prop = r#gen::vec(
 prop.check_with(Config::new().with_quiet(true)).unwrap();
 ```
 
-`prop!` adds Hedgehog-like sequential binding as an optional convenience over
-the same core:
+The sequential form binds generated values as references and runs ordinary
+statements against them:
 
 ```rust
-use maxwell::test;
-
-#[test]
-fn reverse_twice() -> Result<(), maxwell::prop::Failure> {
-    maxwell::prop::prop! {
-        let xs = maxwell::prop::for_all!(gen::vec(
-            range::linear(0usize, 100),
-            gen::i32(range::linear(-100, 100)),
-        ));
-        let twice: Vec<i32> = xs.iter().rev().rev().copied().collect();
-        maxwell::prop::assert_eq!(twice, *xs);
-    }
-    .named("reverse twice")
-    .check_with(maxwell::prop::Config::new().with_quiet(true))
-}
+let prop = maxwell::prop::prop! {
+    let xs = maxwell::prop::for_all!(gen::vec(
+        range::linear(0usize, 100),
+        gen::i32(range::linear(-100, 100)),
+    ));
+    let twice: Vec<i32> = xs.iter().rev().rev().copied().collect();
+    maxwell::prop::assert_eq!(twice, *xs);
+};
 ```
 
-The macro supports top-level sequential `let` bindings and ordinary
-statements/assertions. `for_all!` inside nested control flow is not rewritten;
-use explicit `.and_then(...)` there. Generated bindings are references, and
-property continuations are `'static`, so captures must be owned or `Copy`.
-Inside `prop!`/`for_all!`, `gen` is accepted and rewritten to Rust 2024's
-`r#gen`. Assertions attach source locations, diffs and annotations; failures
-report seed, size, test count, shrink count, labels/coverage, minimal
-counterexample values and a replayable configuration.
+`for_all!` inside nested control flow is not rewritten; use explicit
+`.and_then(...)` there. Generated bindings are references, and property
+continuations are `'static`, so captured values must be owned or `Copy`.
 
-Other features:
+### Integrated shrinking through lazy rose trees
 
-- `Range::{constant, linear, linear_from, exponential, exponential_from}`;
-  size grows bounds toward their maximum, and integer shrinking moves toward
-  the range's origin.
-- Generators for primitive integers/floats, bool, chars, strings, vectors,
-  options, results, tuples, sets and maps; `filter`, `filter_map`, `flat_map`,
-  `choice`, `frequency`, `recursive`, `prune`, and `shrink_with`.
-- `Config` defaults to 100 tests, 100 discards, 1000 shrink attempts, a
-  five-second shrink timeout and size up to 100. The default seed comes from
-  `MAXWELL_SEED` when the runner sets it (decimal or `0x` hex), otherwise it is
-  the built-in fixed seed. `Config::replay(seed, size)` replays one exact case;
-  set `.with_quiet(true)` in tests that should not print reports to stderr.
-- Sequential `StateMachine` testing via the `StateMachine` trait and
-  `state_machine(...)`: command sequences are generated from the model and
-  replayed through preconditions while shrinking, so invalid sequences are not
-  proposed. Parallel state machines are not implemented.
+Each generator produces a lazy `Tree<T>`: a root value plus lazily expanded
+children that are smaller candidates for the same value. A `Property`
+continuation is re-run for each shrunk candidate, so dependent binds and
+assertions stay coherent while shrinking. Filters prune invalid branches from
+the tree instead of proposing them as candidates. Shrinking is greedy
+depth-first within the configured attempt and time budgets.
 
-Known limits: generated values require `Debug` for counterexample rendering;
-collection/tuple generators require `Clone` for shared shrink branches; the
-counterexample trace lists generated values without local variable names.
-Coverage minima are checked after a successful run. Shrinking is greedy
-depth-first within the configured budgets.
+```rust
+let prop = maxwell::prop::prop! {
+    let x = maxwell::prop::for_all!(gen::i32(range::linear(0, 100)));
+    assert!(*x < 50);
+};
+let failure = prop
+    .named("less than fifty")
+    .check_with(maxwell::prop::Config::new().with_quiet(true))
+    .unwrap_err();
+assert_eq!(failure.counterexample().unwrap(), &["50".to_string()]);
+```
+
+Known limits: generated values require `Debug` for counterexample rendering,
+and collection/tuple generators require `Clone` for shared shrink branches.
+The counterexample trace lists generated values without local variable names.
+
+### Deterministic SplitMix seeds
+
+All randomness flows from a `Seed` using SplitMix64. `Config` defaults to a
+fixed built-in seed, overridden by `MAXWELL_SEED` when the runner passes
+`--seed` (decimal or `0x` hex), so runs and failures are reproducible.
+`Config::with_seed(seed)` fixes a full run; `Config::default` uses 100 tests,
+100 discards, 1000 shrink attempts, a five-second shrink timeout and size up
+to 100.
+
+```rust
+use maxwell::prop::{Config, Seed};
+
+let config = Config::new()
+    .with_seed(Seed::from_word(0x5eed))
+    .with_tests(50)
+    .with_quiet(true);
+```
+
+### Coverage labels
+
+A journal collected during each property evaluation records distribution
+labels, annotations and coverage requirements. `label!` adds a formatted label,
+`collect(value)` records `value`'s display form, and `cover(percentage, label,
+condition)` requires a percentage of successful tests to satisfy the
+condition. Coverage minima are checked after a successful run; failure reports
+include the sorted label distribution and coverage totals.
+
+```rust
+let prop = maxwell::prop::prop! {
+    let x = maxwell::prop::for_all!(gen::bool());
+    maxwell::prop::label!("a bool");
+    maxwell::prop::collect(*x);
+    maxwell::prop::cover(90.0, "saw a bool", *x || !*x);
+    assert!(true);
+};
+```
+
+### Replayable failures
+
+A failed check produces a `Failure` carrying the message, source location,
+annotations, equality diff, minimal counterexample and a `Report` with the
+exact seed, size, test count, shrink count, label distribution and coverage.
+The runner prints a replay configuration unless quiet mode is set.
+`Config::replay(seed, size)` reruns one exact case instead of the normal loop.
+
+```rust
+let failing = maxwell::prop::prop! {
+    let x = maxwell::prop::for_all!(gen::i32(range::linear(0, 100)));
+    assert!(*x < 50);
+};
+let failure = failing
+    .clone()
+    .named("less than fifty")
+    .check_with(maxwell::prop::Config::new().with_quiet(true))
+    .unwrap_err();
+let report = failure.report().unwrap();
+let replayed = failing.named("less than fifty").check_with(
+    maxwell::prop::Config::replay(report.seed, report.size),
+);
+assert_eq!(
+    replayed.unwrap_err().counterexample(),
+    failure.counterexample()
+);
+```
+
+### Sequential state machines
+
+`StateMachine` describes a model with an initial state, a `commands(state)`
+generator, `precondition`, `transition` returning the next state and expected
+response, an optional `postcondition`, and `execute` against a system under
+test. `state_machine(machine, length_range, new_system)` or
+`machine.property(...)` generates command sequences, creates a fresh system
+for every test and shrink candidate, and checks responses and postconditions.
+Shrinking explores shorter sequences and smaller commands while replaying
+preconditions, so invalid sequences are pruned rather than proposed. Parallel
+state machines are not implemented.
+
+```rust
+use maxwell::prop::{Config, Gen, StateMachine, r#gen, range};
+
+#[derive(Clone, Debug)]
+enum Cmd {
+    Set(bool),
+    Read,
+}
+
+struct Flag;
+
+impl StateMachine for Flag {
+    type State = bool;
+    type Command = Cmd;
+    type Response = bool;
+    type System = bool;
+
+    fn initial_state(&self) -> bool {
+        false
+    }
+
+    fn commands(&self, _state: &bool) -> Gen<Cmd> {
+        r#gen::choice(vec![
+            r#gen::bool().map(|value| Cmd::Set(*value)),
+            r#gen::constant(Cmd::Read),
+        ])
+    }
+
+    fn precondition(&self, _state: &bool, _command: &Cmd) -> bool {
+        true
+    }
+
+    fn transition(&self, state: &bool, command: &Cmd) -> (bool, bool) {
+        let next = match command {
+            Cmd::Set(value) => *value,
+            Cmd::Read => *state,
+        };
+        (next, next)
+    }
+
+    fn execute(&self, system: &mut bool, command: &Cmd) -> bool {
+        if let Cmd::Set(value) = command {
+            *system = *value;
+        }
+        *system
+    }
+}
+
+Flag.property(range::linear(0usize, 20), || false)
+    .named("flag")
+    .check_with(Config::new().with_quiet(true))
+    .unwrap();
+```
 
 ## Validity layer
 
 The `validity` feature (default) adds `maxwell_prop::validity` and the derives
-re-exported as `maxwell_prop::{Validate, GenUnchecked, GenValid}`:
+re-exported as `maxwell_prop::{Validate, GenUnchecked, GenValid}`. It is a Rust
+take on Validity and genvalidity: validation explains why a value is invalid,
+and generation separates unchecked from valid values.
+
+### Explanatory `Validate` checks
+
+`Validate::validate` returns a `Validation` value rather than a boolean. A
+violation carries a path and message, and `Validation::{declare, and, delve,
+all}` compose checks while keeping up to `MAX_VIOLATIONS` (16) failures.
+Displaying a `Validation` shows paths such as
+`field \`values\` -> element at index 1 -> violated: value must be even`.
 
 ```rust
-use maxwell::prop::{GenValid, Seed, Validate, Validation};
+use maxwell::prop::{Validate, Validation};
 
 #[derive(Debug, Clone, PartialEq)]
 struct Even(i32);
 
 impl Validate for Even {
     fn validate(&self) -> Validation {
-        if self.0 % 2 == 0 {
-            Validation::valid()
-        } else {
-            Validation::invalid(format!("{} is not even", self.0))
-        }
+        Validation::declare("value must be even", self.0 % 2 == 0)
     }
 }
 
-// GenUnchecked: structurally any representable value.
-// GenValid: construct valid values directly, or filter the whole shrink tree.
-impl maxwell::prop::GenUnchecked for Even {
-    fn gen_unchecked() -> maxwell::prop::Gen<Self> {
-        <i32 as maxwell::prop::GenUnchecked>::gen_unchecked().map(|v| Even(*v))
+let bad = Even(3);
+assert_eq!(bad.validate().to_string(), "violated: value must be even");
+let nested = Validation::valid().delve("field `count`", &bad);
+assert!(nested.to_string().contains("field `count` -> violated"));
+```
+
+### Unchecked versus valid generators
+
+`GenUnchecked` generates structurally without assuming user-defined semantic
+invariants; it still cannot construct values Rust itself forbids, such as
+`NonZeroU32(0)`. `GenValid` emits only values accepted by `Validate` and prunes
+invalid shrink branches. `gen_valid_from(generator)` is the building block: it
+filters roots with retries and filters the whole shrink tree. For sparse outer
+invariants, implement `GenValid` directly or use `#[gen_valid(from = path)]`.
+
+```rust
+use maxwell::prop::{Gen, GenUnchecked, GenValid, Seed, Validate};
+
+impl GenUnchecked for Even {
+    fn gen_unchecked() -> Gen<Self> {
+        <i32 as GenUnchecked>::gen_unchecked().map(|value| Even(*value))
     }
 }
 
 impl GenValid for Even {
-    fn gen_valid() -> maxwell::prop::Gen<Self> {
-        maxwell::prop::validity::gen_valid_from(Self::gen_unchecked())
+    fn gen_valid() -> Gen<Self> {
+        maxwell::prop::validity::gen_valid_from(<Even as GenUnchecked>::gen_unchecked())
     }
 }
+
+let value = Even::gen_valid().sample(10, Seed::from_word(7)).unwrap();
+assert!(value.validate().is_valid());
+```
+
+### Derives for structural generation pruning
+
+`#[derive(Validate)]`, `#[derive(GenUnchecked)]` and `#[derive(GenValid)]`
+generate field-wise validation and generation. Derived `GenValid` composes the
+fields' valid generators and applies `gen_valid_from`, so invalid roots are
+retried and every invalid shrink branch is pruned; an outer invariant not
+visible in the fields can still be enforced by implementing `Validate`
+manually while deriving `GenValid`. Derive attributes are `#[validate(skip)]`,
+`#[validate(rename = "...")]`, `#[gen_unchecked(weight = N)]`,
+`#[gen_valid(weight = N)]`, `#[gen_unchecked(from = path)]` and
+`#[gen_valid(from = path)]`. Structural derives require fields to be `Clone`.
+Generated code resolves a direct `maxwell-prop` dependency or, through the
+facade, `maxwell::prop`.
+
+```rust
+use maxwell::prop::{GenValid, Seed, Validate};
 
 #[derive(Debug, Clone, PartialEq, maxwell::prop::Validate,
          maxwell::prop::GenUnchecked, maxwell::prop::GenValid)]
@@ -277,29 +452,38 @@ struct Row {
     values: Vec<Even>,
 }
 
+let bad = Row { id: 1, values: vec![Even(2), Even(3)] };
+let message = bad.validate().to_string();
+assert!(message.contains("field `values`"));
+assert!(message.contains("element at index 1"));
+
 let row = Row::gen_valid().sample(10, Seed::from_word(7)).unwrap();
 assert!(row.validate().is_valid());
 ```
 
-`Validation` explains failures with paths such as `field \`values\` -> element
-at index 1 -> violated: 3 is not even` and keeps up to 16 violations.
-`GenUnchecked` assumes no user-defined semantic invariant; it cannot construct
-values Rust itself forbids (for example `NonZeroU32(0)`). `GenValid` only emits
-valid roots and prunes invalid shrink branches. For sparse outer invariants,
-supply a direct generator with `#[gen_valid(from = path)]` or a manual
-`GenValid` implementation; derived structural generation filters the whole
-tree afterward.
+### Generic validity laws
 
-Derive attributes: `#[validate(skip)]`, `#[validate(rename = "...")]`,
-`#[gen_unchecked(weight = N)]`, `#[gen_valid(weight = N)]`, and
-`#[gen_unchecked(from = path)]` / `#[gen_valid(from = path)]`. Structural
-derives require fields to be `Clone`. Generated code resolves a direct
-`maxwell-prop` dependency or, when only the facade is a dependency,
-`maxwell::prop`.
+The validity module provides reusable generic properties:
+`gen_valid_only_produces_valid::<T>()` (aliased as `validity_property::<T>()`)
+checks roots and shrink-tree nodes; `roundtrip(encode, decode)` and its alias
+`inverse_functions(f, g)` check `decode(encode(value)) == value`;
+`preserves_validity(f)` checks that a valid input maps to a valid output.
+Each returns a normal `Property<()>` checked with `Config`.
 
-Generic law helpers include `validity_property::<T>()`,
-`gen_valid_only_produces_valid::<T>()`, `roundtrip`, `inverse_functions` and
-`preserves_validity`. They return properties that can be checked normally.
+```rust
+use maxwell::prop::{Config, Validate};
+
+let config = Config::new().with_quiet(true);
+maxwell::prop::validity_property::<Even>()
+    .check_with(config.clone())
+    .unwrap();
+maxwell::prop::roundtrip(
+    |value: &Even| value.0,
+    |encoded: &i32| Even(*encoded),
+)
+.check_with(config)
+.unwrap();
+```
 
 ## Golden tests
 
@@ -383,7 +567,7 @@ nix build            # builds result/bin/cargo-maxwell and runs workspace tests
 nix flake check      # evaluates checks and runs the workspace test check
 nix flake show
 just screenshot      # regenerates docs/screenshot.png with headless Ghostty
-just test-screenshot # checks the screenshot content and 720x480 dimensions
+just test-screenshot # checks the screenshot content and 800x480 dimensions
 ```
 
 Modules cover systems, the rust-overlay toolchain, a devshell, the
