@@ -12,3 +12,4 @@ path = "src/main.rs"
 [dependencies]
 maxwell-core = { path = "../maxwell-core" }
 maxwell-runner = { path = "../maxwell-runner" }
+serde_json.workspace = true
