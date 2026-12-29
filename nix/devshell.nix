@@ -1,9 +1,10 @@
-{ ... }:
+{ inputs, ... }:
 {
-  perSystem = { config, lib, pkgs, ... }: {
+  perSystem = { config, lib, pkgs, system, ... }: {
     devShells.default = pkgs.mkShell {
       packages = [
         config.maxwell.rustToolchain
+        inputs.crate2nix.packages.${system}.default
         pkgs.git
         pkgs.jq
         pkgs.just

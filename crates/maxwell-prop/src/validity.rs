@@ -76,7 +76,7 @@
 //! assert!(message.contains("element at index 1"));
 //! assert!(message.contains("3 is not even"));
 //!
-//! let sample = Row::gen_valid().sample(10, Seed::from_word(7)).unwrap();
+//! let sample = Row::gen_valid().sample(10, Seed::from_word(7)).expect("validity test value");
 //! assert!(sample.validate().is_valid());
 //! ```
 //!
@@ -1486,7 +1486,7 @@ mod tests {
 
         let sample = GenericPair::<Even>::gen_valid()
             .sample(10, Seed::from_word(11))
-            .unwrap();
+            .expect("validity test value");
         assert!(sample.validate().is_valid());
         let _ = Shape::gen_unchecked().sample(10, Seed::from_word(12));
 
@@ -1498,14 +1498,16 @@ mod tests {
         for word in 0..16u64 {
             let value = Weighted::gen_valid()
                 .sample(20, Seed::from_word(word))
-                .unwrap();
+                .expect("validity test value");
             assert!(value.validate().is_valid());
             let _ = Weighted::gen_unchecked()
                 .sample(20, Seed::from_word(word ^ 0xabc))
-                .unwrap();
+                .expect("validity test value");
         }
 
-        let hooked = Hooked::gen_valid().sample(30, Seed::from_word(99)).unwrap();
+        let hooked = Hooked::gen_valid()
+            .sample(30, Seed::from_word(99))
+            .expect("validity test value");
         assert_eq!(hooked, Hooked(Even(0)));
     }
 
@@ -1551,15 +1553,20 @@ mod tests {
         assert!(not_nan(1.5f64).is_valid());
         assert!(finite(f64::INFINITY).into_result().is_err());
         assert!(finite(1.5f64).is_valid());
-        assert!(NonZeroU32::new(1).unwrap().validate().is_valid());
+        assert!(
+            NonZeroU32::new(1)
+                .expect("validity test value")
+                .validate()
+                .is_valid()
+        );
         for word in 0..8u64 {
             let f = <f32 as GenUnchecked>::gen_unchecked()
                 .sample(20, Seed::from_word(word))
-                .unwrap();
+                .expect("validity test value");
             assert!(f.validate().is_valid());
             let d = <f64 as GenUnchecked>::gen_unchecked()
                 .sample(20, Seed::from_word(word ^ 7))
-                .unwrap();
+                .expect("validity test value");
             assert!(d.validate().is_valid());
         }
     }
@@ -1594,7 +1601,7 @@ mod tests {
                 let seed = stream.split();
                 let tree = <Sorted as GenValid>::gen_valid()
                     .generate(size, seed)
-                    .unwrap();
+                    .expect("validity test value");
                 assert_tree_valid(&tree, 64);
                 for window in tree.root().0.windows(2) {
                     assert!(window[0] <= window[1]);
@@ -1603,23 +1610,23 @@ mod tests {
         }
         validity_property::<Sorted>()
             .check_with(Config::new().with_tests(10).with_quiet(true))
-            .unwrap();
+            .expect("validity test value");
     }
 
     #[test]
     fn derived_generation_satisfies_validity_law() {
         gen_valid_only_produces_valid::<Wrapper>()
             .check_with(Config::new().with_tests(25).with_quiet(true))
-            .unwrap();
+            .expect("validity test value");
         gen_valid_only_produces_valid::<Shape>()
             .check_with(Config::new().with_tests(25).with_quiet(true))
-            .unwrap();
+            .expect("validity test value");
         gen_valid_only_produces_valid::<Renamed>()
             .check_with(Config::new().with_tests(25).with_quiet(true))
-            .unwrap();
+            .expect("validity test value");
         validity_property::<Even>()
             .check_with(Config::new().with_tests(10).with_quiet(true))
-            .unwrap();
+            .expect("validity test value");
     }
 
     #[test]
@@ -1675,16 +1682,16 @@ mod tests {
     fn roundtrip_and_preserves_validity_succeed() {
         roundtrip::<Even, i32>(|value| value.0, |value| Even(*value))
             .check_with(Config::new().with_tests(25).with_quiet(true))
-            .unwrap();
+            .expect("validity test value");
         inverse_functions::<Even, i32>(|value| value.0, |value| Even(*value))
             .check_with(Config::new().with_tests(25).with_quiet(true))
-            .unwrap();
+            .expect("validity test value");
         preserves_validity::<Even, Even>(|value| Even(value.0 + 2))
             .check_with(Config::new().with_tests(25).with_quiet(true))
-            .unwrap();
+            .expect("validity test value");
         preserves_validity::<Even, i32>(|value| value.0)
             .check_with(Config::new().with_tests(25).with_quiet(true))
-            .unwrap();
+            .expect("validity test value");
     }
 
     #[test]

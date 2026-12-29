@@ -33,7 +33,7 @@
 ///     twice.reverse();
 ///     assert_eq!(*xs, twice);
 /// };
-/// prop.named("reverse twice").check_with(Config::new().with_quiet(true)).unwrap();
+/// prop.named("reverse twice").check_with(Config::new().with_quiet(true)).expect("expected value");
 /// ```
 #[macro_export]
 macro_rules! prop {

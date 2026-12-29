@@ -873,7 +873,7 @@ mod tests {
         let palette = Palette { enabled: false };
         let long_name =
             "an_extremely_long_test_name_that_would_push_the_timing_past_eighty_columns";
-        let entries = vec![
+        let entries = [
             entry("a", Status::Passed, 2_500, ""),
             entry("bb", Status::Passed, 350, ""),
             entry(

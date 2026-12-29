@@ -19,18 +19,21 @@ fn desired_macro_syntax_without_extra_imports() {
         twice.reverse();
         maxwell_prop::assert_eq!(twice, *xs);
     };
-    prop.named("reverse twice").check_with(quiet(30)).unwrap();
+    prop.named("reverse twice")
+        .check_with(quiet(30))
+        .expect("expected property test value");
 }
 
 #[test]
 fn for_all_macro_works_standalone_without_imports() {
     let prop = maxwell_prop::for_all!(gen::i32(range::linear(-10, 10))).and_then(|x: &i32| {
         maxwell_prop::assert_property!(*x >= -10 && *x <= 10);
-        maxwell_prop::prop_assert_eq!(*x + 0, *x);
+        maxwell_prop::prop_assert!(*x <= 10);
         maxwell_prop::prop_assert_ne!(*x, 99);
         maxwell_prop::Property::pass()
     });
-    prop.check_with(quiet(20)).unwrap();
+    prop.check_with(quiet(20))
+        .expect("expected property test value");
 }
 
 #[test]
@@ -41,11 +44,15 @@ fn multiple_sequential_binds_shrink_outer_and_inner() {
         let sum = *a + *b;
         assert!(sum < 20);
     };
-    let failure = prop.check_with(quiet(100)).unwrap_err();
-    let trace = failure.counterexample().unwrap();
+    let failure = prop
+        .check_with(quiet(100))
+        .expect_err("expected property test error");
+    let trace = failure
+        .counterexample()
+        .expect("expected property test value");
     assert_eq!(trace.len(), 2);
-    let a: i32 = trace[0].parse().unwrap();
-    let b: i32 = trace[1].parse().unwrap();
+    let a: i32 = trace[0].parse().expect("expected property test value");
+    let b: i32 = trace[1].parse().expect("expected property test value");
     assert_eq!(a + b, 20);
     assert!(a >= 0 && b >= 0);
 }
@@ -60,7 +67,8 @@ fn dependent_multi_bind_uses_shrunk_outer_value() {
         ));
         assert!(items.len() <= *len);
     };
-    prop.check_with(quiet(30)).unwrap();
+    prop.check_with(quiet(30))
+        .expect("expected property test value");
 }
 
 #[test]
@@ -83,7 +91,8 @@ fn ordinary_rust_statements_are_allowed() {
             fail!("unreachable negative total");
         };
     };
-    prop.check_with(quiet(30)).unwrap();
+    prop.check_with(quiet(30))
+        .expect("expected property test value");
 }
 
 #[test]
@@ -97,7 +106,9 @@ fn macro_free_api_with_failure_function() {
                 maxwell_prop::Property::pass()
             }
         });
-    let failure = prop.check_with(quiet(1)).unwrap_err();
+    let failure = prop
+        .check_with(quiet(1))
+        .expect_err("expected property test error");
     assert_eq!(failure.message(), "deliberate failure");
     assert!(failure.location().is_some());
 }
@@ -115,7 +126,15 @@ fn named_property_helper() {
         .and_then(|x: &i32| Property::assert(*x == 2, "x must be 2"));
     let failure = property("explicit name", counter)
         .check_with(quiet(1))
-        .unwrap_err();
-    assert_eq!(failure.report().unwrap().test_name, "explicit name");
-    named.check_with(quiet(5)).unwrap();
+        .expect_err("expected property test error");
+    assert_eq!(
+        failure
+            .report()
+            .expect("expected property test value")
+            .test_name,
+        "explicit name"
+    );
+    named
+        .check_with(quiet(5))
+        .expect("expected property test value");
 }

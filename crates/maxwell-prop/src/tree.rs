@@ -342,7 +342,7 @@ mod tests {
                 Tree::new(1, vec![Tree::singleton(6)]),
             ],
         );
-        let even = t.clone().filter(|x| x % 2 == 0).unwrap();
+        let even = t.clone().filter(|x| x % 2 == 0).expect("expected value");
         assert_eq!(nodes(&even), vec![0, 2, 4]);
         assert!(t.filter(|x| *x < 0).is_none());
     }
@@ -359,7 +359,7 @@ mod tests {
         let t = Tree::new(2, vec![Tree::singleton(3), Tree::singleton(4)]);
         let r = t
             .filter_map(|x| if x % 2 == 0 { Some(x * 10) } else { None })
-            .unwrap();
+            .expect("expected value");
         assert_eq!(nodes(&r), vec![20, 40]);
     }
 

@@ -47,7 +47,7 @@
 //!         Property::assert(reverse(&reverse(xs)) == *xs, "reverse twice")
 //!     });
 //!
-//! prop.check_with(Config::new().with_quiet(true)).unwrap();
+//! prop.check_with(Config::new().with_quiet(true)).expect("expected value");
 //! ```
 //!
 //! Note that `gen` is a reserved keyword in Rust 2024, so the generator

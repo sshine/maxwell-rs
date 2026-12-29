@@ -2,7 +2,9 @@ use maxwell::test;
 
 #[test]
 fn plain_test_works() {
-    assert_eq!(2 + 2, 4);
+    let left = 2;
+    let right = 3;
+    assert_eq!(left + right, 5);
 }
 
 #[maxwell::test]

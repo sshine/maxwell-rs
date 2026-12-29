@@ -10,3 +10,6 @@ harness = false
 
 [dev-dependencies]
 maxwell = { path = "../maxwell" }
+
+[lints]
+workspace = true

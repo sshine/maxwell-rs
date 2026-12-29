@@ -32,3 +32,6 @@ maxwell-golden = { path = "../maxwell-golden", optional = true }
 maxwell-spec = { path = "../maxwell-spec", optional = true }
 linkme.workspace = true
 tokio = { version = "1", features = ["rt", "macros", "time"], optional = true }
+
+[lints]
+workspace = true

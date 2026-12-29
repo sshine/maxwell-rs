@@ -18,12 +18,14 @@ fn property_shrinks_integer_failure_to_threshold() {
         .named("less than fifty")
         .check_with(quiet(100))
         .expect_err("property must fail");
-    let counterexample = failure.counterexample().unwrap();
+    let counterexample = failure
+        .counterexample()
+        .expect("expected property test value");
     assert_eq!(counterexample, &["50".to_string()]);
-    assert!(failure.shrinks().unwrap() > 0);
+    assert!(failure.shrinks().expect("expected property test value") > 0);
     assert!(failure.message().contains("< 50"));
     assert!(failure.location().is_some());
-    let report = failure.report().unwrap();
+    let report = failure.report().expect("expected property test value");
     assert_eq!(report.test_name, "less than fifty");
     assert!(report.tests_run >= 1);
     assert_eq!(report.counterexample, counterexample);
@@ -36,7 +38,12 @@ fn property_shrinks_negative_integer_towards_origin() {
         assert!(*x > -30);
     };
     let failure = prop.check_with(quiet(100)).expect_err("property must fail");
-    assert_eq!(failure.counterexample().unwrap(), &["-30".to_string()]);
+    assert_eq!(
+        failure
+            .counterexample()
+            .expect("expected property test value"),
+        &["-30".to_string()]
+    );
 }
 
 #[test]
@@ -45,15 +52,29 @@ fn property_shrinks_unsigned_and_narrow_integers() {
         let x = maxwell_prop::for_all!(gen::usize(range::linear(0usize, 1000)));
         assert!(*x < 100);
     };
-    let failure = prop.check_with(quiet(100)).unwrap_err();
-    assert_eq!(failure.counterexample().unwrap(), &["100".to_string()]);
+    let failure = prop
+        .check_with(quiet(100))
+        .expect_err("expected property test error");
+    assert_eq!(
+        failure
+            .counterexample()
+            .expect("expected property test value"),
+        &["100".to_string()]
+    );
 
     let prop = maxwell_prop::prop! {
         let x = maxwell_prop::for_all!(gen::u8(range::linear(0u8, 255u8)));
         assert!(*x < 20u8);
     };
-    let failure = prop.check_with(quiet(100)).unwrap_err();
-    assert_eq!(failure.counterexample().unwrap(), &["20".to_string()]);
+    let failure = prop
+        .check_with(quiet(100))
+        .expect_err("expected property test error");
+    assert_eq!(
+        failure
+            .counterexample()
+            .expect("expected property test value"),
+        &["20".to_string()]
+    );
 }
 
 #[test]
@@ -62,15 +83,29 @@ fn property_shrinks_with_origin_not_zero() {
         let x = maxwell_prop::for_all!(gen::i32(range::linear(10, 100)));
         assert!(*x < 40);
     };
-    let failure = prop.check_with(quiet(100)).unwrap_err();
-    assert_eq!(failure.counterexample().unwrap(), &["40".to_string()]);
+    let failure = prop
+        .check_with(quiet(100))
+        .expect_err("expected property test error");
+    assert_eq!(
+        failure
+            .counterexample()
+            .expect("expected property test value"),
+        &["40".to_string()]
+    );
 
     let prop = maxwell_prop::prop! {
         let x = maxwell_prop::for_all!(gen::i32(range::linear_from(50, 10, 100)));
         assert!(*x < 90);
     };
-    let failure = prop.check_with(quiet(100)).unwrap_err();
-    assert_eq!(failure.counterexample().unwrap(), &["90".to_string()]);
+    let failure = prop
+        .check_with(quiet(100))
+        .expect_err("expected property test error");
+    assert_eq!(
+        failure
+            .counterexample()
+            .expect("expected property test value"),
+        &["90".to_string()]
+    );
 }
 
 #[test]
@@ -83,8 +118,15 @@ fn gen_flat_map_reruns_continuation_for_shrunk_outer_values() {
         .clone()
         .for_all()
         .and_then(|x: &i32| Property::assert(*x < 31, "x < 31"));
-    let failure = prop.check_with(quiet(100)).unwrap_err();
-    assert_eq!(failure.counterexample().unwrap(), &["31".to_string()]);
+    let failure = prop
+        .check_with(quiet(100))
+        .expect_err("expected property test error");
+    assert_eq!(
+        failure
+            .counterexample()
+            .expect("expected property test value"),
+        &["31".to_string()]
+    );
 
     // The shrink tree itself carries children for shrunk outer values.
     let tree = generator
@@ -99,7 +141,9 @@ fn gen_flat_map_reruns_continuation_for_shrunk_outer_values() {
 fn gen_flat_map_preserves_inner_shrinks_and_outer_shrink_order() {
     // constant outer (no outer shrink) + inner integer shrinking.
     let generator = r#gen::constant(()).flat_map(|_| r#gen::i32(range::linear(0, 100)));
-    let tree = generator.generate(100, Seed::from_word(42)).unwrap();
+    let tree = generator
+        .generate(100, Seed::from_word(42))
+        .expect("expected property test value");
     let root = *tree.root();
     let children: Vec<_> = tree.children().iter().map(|c| *c.root()).collect();
     assert!(children.contains(&0));
@@ -143,9 +187,17 @@ fn filter_discards_too_many_times() {
         .with_quiet(true)
         .with_tests(10)
         .with_max_discards(3);
-    let failure = prop.check_with(config).unwrap_err();
+    let failure = prop
+        .check_with(config)
+        .expect_err("expected property test error");
     assert!(failure.message().contains("discarded too many"));
-    assert_eq!(failure.report().unwrap().discards, 4);
+    assert_eq!(
+        failure
+            .report()
+            .expect("expected property test value")
+            .discards,
+        4
+    );
 }
 
 #[test]
@@ -153,7 +205,9 @@ fn filter_map_prunes_generated_branches() {
     let generator =
         r#gen::i32(range::linear(-100, 100)).filter_map(|x| if *x >= 0 { Some(*x) } else { None });
     for word in 0..40u64 {
-        let tree = generator.generate(70, Seed::from_word(word)).unwrap();
+        let tree = generator
+            .generate(70, Seed::from_word(word))
+            .expect("expected property test value");
         let mut stack = vec![tree];
         let mut visited = 0usize;
         while let Some(node) = stack.pop() {
@@ -173,7 +227,9 @@ fn filter_map_prunes_generated_branches() {
 #[test]
 fn prune_removes_all_shrinking() {
     let generator = r#gen::i32(range::linear(0, 100)).prune();
-    let tree = generator.generate(100, Seed::from_word(7)).unwrap();
+    let tree = generator
+        .generate(100, Seed::from_word(7))
+        .expect("expected property test value");
     assert!(tree.children().is_empty());
     assert!(*tree.root() >= 0 && *tree.root() <= 100);
 }
@@ -185,7 +241,9 @@ fn shrink_with_adds_extra_children_recursively() {
         5 => vec![1],
         _ => Vec::new(),
     });
-    let tree = generator.generate(0, Seed::from_word(1)).unwrap();
+    let tree = generator
+        .generate(0, Seed::from_word(1))
+        .expect("expected property test value");
     assert_eq!(*tree.root(), 10);
     assert_eq!(tree.children().len(), 1);
     assert_eq!(*tree.children()[0].root(), 5);
@@ -199,14 +257,21 @@ fn assert_eq_captures_diff_annotations_and_location() {
         annotate!("x was {}", x);
         assert_eq!(*x, 8);
     };
-    let failure = prop.check_with(quiet(1)).unwrap_err();
-    assert_eq!(failure.counterexample().unwrap(), &["7".to_string()]);
+    let failure = prop
+        .check_with(quiet(1))
+        .expect_err("expected property test error");
+    assert_eq!(
+        failure
+            .counterexample()
+            .expect("expected property test value"),
+        &["7".to_string()]
+    );
     let diff = failure.diff().expect("diff present");
     assert_eq!(diff.left, "7");
     assert_eq!(diff.right, "8");
     assert!(diff.left_expr.contains('x'));
     assert_eq!(failure.annotations(), &["x was 7".to_string()]);
-    let loc = failure.location().unwrap();
+    let loc = failure.location().expect("expected property test value");
     assert!(loc.file().ends_with("property_behavior.rs"));
     assert!(loc.line() > 0);
     assert!(failure.message().contains("assert_eq") || failure.message().contains("=="));
@@ -218,14 +283,18 @@ fn fail_macro_and_prop_assert_ne_capture_failure() {
         let x = maxwell_prop::for_all!(gen::i32(range::constant(3)));
         assert_ne!(*x, 3);
     };
-    let failure = prop.check_with(quiet(1)).unwrap_err();
+    let failure = prop
+        .check_with(quiet(1))
+        .expect_err("expected property test error");
     assert!(failure.message().contains("!="));
 
     let prop = maxwell_prop::prop! {
         let x = maxwell_prop::for_all!(gen::i32(range::constant(3)));
         fail!("boom {}", x);
     };
-    let failure = prop.check_with(quiet(1)).unwrap_err();
+    let failure = prop
+        .check_with(quiet(1))
+        .expect_err("expected property test error");
     assert_eq!(failure.message(), "boom 3");
     assert!(failure.location().is_some());
 }
@@ -240,7 +309,8 @@ fn label_distribution_and_coverage_pass() {
         cover(100.0, "bools", *x || !*x);
         assert!(true);
     };
-    prop.check_with(quiet(20)).unwrap();
+    prop.check_with(quiet(20))
+        .expect("expected property test value");
 }
 
 #[test]
@@ -250,16 +320,18 @@ fn coverage_requirement_failure_reports_location_and_summary() {
         cover(75.0, "impossible", *x && !*x);
         assert!(true);
     };
-    let failure = prop.check_with(quiet(10)).unwrap_err();
+    let failure = prop
+        .check_with(quiet(10))
+        .expect_err("expected property test error");
     assert!(failure.message().contains("coverage requirement not met"));
-    let report = failure.report().unwrap();
+    let report = failure.report().expect("expected property test value");
     assert_eq!(report.tests_run, 10);
     let summary = &report.coverage["impossible"];
     assert_eq!(summary.required_percentage, 75.0);
     assert_eq!(summary.hits, 0);
     assert_eq!(summary.tests, 10);
     assert_eq!(summary.percentage(), 0.0);
-    let loc = failure.location().unwrap();
+    let loc = failure.location().expect("expected property test value");
     assert!(loc.file().ends_with("property_behavior.rs"));
 }
 
@@ -271,8 +343,10 @@ fn failure_report_includes_sorted_distribution() {
         label!("alpha");
         assert_eq!(*x, 2);
     };
-    let failure = prop.check_with(quiet(10)).unwrap_err();
-    let report = failure.report().unwrap();
+    let failure = prop
+        .check_with(quiet(10))
+        .expect_err("expected property test error");
+    let report = failure.report().expect("expected property test value");
     let keys: Vec<_> = report.distribution.keys().cloned().collect();
     assert_eq!(keys, vec!["alpha".to_string(), "zeta".to_string()]);
     assert_eq!(report.distribution["alpha"], 1);
@@ -292,7 +366,8 @@ fn check_runs_configured_number_of_tests() {
         runs_for_closure.set(runs_for_closure.get() + 1);
         Property::pass()
     });
-    prop.check_with(quiet(7)).unwrap();
+    prop.check_with(quiet(7))
+        .expect("expected property test value");
     assert_eq!(runs.get(), 7);
 }
 
@@ -308,22 +383,32 @@ fn deterministic_seed_and_replay_reproduce_failure() {
         .with_quiet(true)
         .with_tests(30)
         .with_seed(Seed::from_word(0xabcdef));
-    let first = make_prop().check_with(config.clone()).unwrap_err();
-    let second = make_prop().check_with(config).unwrap_err();
+    let first = make_prop()
+        .check_with(config.clone())
+        .expect_err("expected property test error");
+    let second = make_prop()
+        .check_with(config)
+        .expect_err("expected property test error");
     assert_eq!(first.seed(), second.seed());
     assert_eq!(first.size(), second.size());
     assert_eq!(first.counterexample(), second.counterexample());
     assert_eq!(first.shrinks(), second.shrinks());
 
-    let seed = first.seed().unwrap();
-    let size = first.size().unwrap();
+    let seed = first.seed().expect("expected property test value");
+    let size = first.size().expect("expected property test value");
     let replay = make_prop()
         .check_with(Config::replay(seed, size).with_quiet(true))
-        .unwrap_err();
+        .expect_err("expected property test error");
     assert_eq!(replay.seed(), Some(seed));
     assert_eq!(replay.size(), Some(size));
     assert_eq!(replay.counterexample(), first.counterexample());
-    assert_eq!(replay.report().unwrap().tests_run, 1);
+    assert_eq!(
+        replay
+            .report()
+            .expect("expected property test value")
+            .tests_run,
+        1
+    );
 }
 
 #[test]
@@ -335,9 +420,13 @@ fn vector_shrinks_length_and_elements_to_minimal_zero_vector() {
         ));
         assert!(xs.len() < 3);
     };
-    let failure = prop.check_with(quiet(100)).unwrap_err();
+    let failure = prop
+        .check_with(quiet(100))
+        .expect_err("expected property test error");
     assert_eq!(
-        failure.counterexample().unwrap(),
+        failure
+            .counterexample()
+            .expect("expected property test value"),
         &["[0, 0, 0]".to_string()]
     );
 }
@@ -354,7 +443,8 @@ fn sorted_vector_preserves_length_and_order() {
         assert_eq!(sorted.len(), xs.len());
         assert!(sorted.windows(2).all(|w| w[0] <= w[1]));
     };
-    prop.check_with(quiet(40)).unwrap();
+    prop.check_with(quiet(40))
+        .expect("expected property test value");
 }
 
 #[test]
@@ -365,8 +455,12 @@ fn option_shrinks_some_to_smallest_inner_value() {
         ));
         assert!(value.is_none());
     };
-    let failure = prop.check_with(quiet(100)).unwrap_err();
-    let trace = failure.counterexample().unwrap();
+    let failure = prop
+        .check_with(quiet(100))
+        .expect_err("expected property test error");
+    let trace = failure
+        .counterexample()
+        .expect("expected property test value");
     assert_eq!(trace.len(), 1);
     assert!(trace[0].starts_with("Some("), "trace: {trace:?}");
     // The inner integer shrinks to its origin unless None is minimal; None
@@ -390,10 +484,11 @@ fn tuple_string_and_collection_generators_work() {
         ));
         assert!(s.chars().all(|ch| (' '..='~').contains(&ch)));
         let opt = maxwell_prop::for_all!(gen::option(gen::u16(range::linear(0, 100))));
-        assert!(opt.is_none() || opt.unwrap() <= 100);
+        assert!(opt.is_none() || opt.expect("expected property test value") <= 100);
         let _ = (b,);
     };
-    prop.check_with(quiet(30)).unwrap();
+    prop.check_with(quiet(30))
+        .expect("expected property test value");
 
     let seed = Seed::from_word(99);
     let value = r#gen::tuple4(
@@ -403,7 +498,7 @@ fn tuple_string_and_collection_generators_work() {
         r#gen::f32(range::linear(-1.0, 1.0)),
     )
     .sample(50, seed)
-    .unwrap();
+    .expect("expected property test value");
     assert!(value.0 <= 10);
     assert!(value.1 >= -5);
     assert!(value.3.is_finite());
@@ -411,12 +506,12 @@ fn tuple_string_and_collection_generators_work() {
     let set: HashSet<i32> =
         r#gen::hash_set(range::linear(0usize, 5), r#gen::i32(range::linear(0, 100)))
             .sample(50, Seed::from_word(3))
-            .unwrap();
+            .expect("expected property test value");
     assert!(set.len() <= 5);
     let btree: BTreeSet<i32> =
         r#gen::btree_set(range::linear(0usize, 5), r#gen::i32(range::linear(0, 100)))
             .sample(50, Seed::from_word(3))
-            .unwrap();
+            .expect("expected property test value");
     assert!(btree.len() <= 5);
     let map: HashMap<i32, bool> = r#gen::hash_map(
         range::linear(0usize, 5),
@@ -424,7 +519,7 @@ fn tuple_string_and_collection_generators_work() {
         r#gen::bool(),
     )
     .sample(50, Seed::from_word(3))
-    .unwrap();
+    .expect("expected property test value");
     assert!(map.len() <= 5);
     let btree_map: BTreeMap<i32, bool> = r#gen::btree_map(
         range::linear(0usize, 5),
@@ -432,7 +527,7 @@ fn tuple_string_and_collection_generators_work() {
         r#gen::bool(),
     )
     .sample(50, Seed::from_word(3))
-    .unwrap();
+    .expect("expected property test value");
     assert!(btree_map.len() <= 5);
 }
 
@@ -442,7 +537,7 @@ fn floats_avoid_nan_and_shrink_finitely() {
         for word in 0..30u64 {
             let tree = r#gen::f64(range::linear(-10.0, 10.0))
                 .generate(size, Seed::from_word(word))
-                .unwrap();
+                .expect("expected property test value");
             let root = *tree.root();
             assert!(root.is_finite());
             assert!((-10.0..=10.0).contains(&root));
@@ -464,16 +559,18 @@ fn floats_avoid_nan_and_shrink_finitely() {
         assert!(x.is_finite() && *x < 1.0);
     }
     .check_with(quiet(100))
-    .unwrap_err();
-    let trace = failure.counterexample().unwrap();
-    let value: f64 = trace[0].parse().unwrap();
+    .expect_err("expected property test error");
+    let trace = failure
+        .counterexample()
+        .expect("expected property test value");
+    let value: f64 = trace[0].parse().expect("expected property test value");
     assert!(value.is_finite());
     assert!(value >= 1.0);
-    assert!(failure.shrinks().unwrap() > 0);
+    assert!(failure.shrinks().expect("expected property test value") > 0);
 
     let f32_tree = r#gen::f32(range::linear(-1.0, 1.0))
         .generate(100, Seed::from_word(5))
-        .unwrap();
+        .expect("expected property test value");
     assert!(f32_tree.root().is_finite());
 }
 
@@ -487,7 +584,9 @@ fn range_generation_is_size_aware_and_biased() {
     let mut saw_hundred = false;
     let mut saw_middle = false;
     for word in 0..300u64 {
-        let value = g.sample(100, Seed::from_word(word)).unwrap();
+        let value = g
+            .sample(100, Seed::from_word(word))
+            .expect("expected property test value");
         assert!((0..=100).contains(&value));
         if value == 0 {
             saw_zero = true;
@@ -504,20 +603,29 @@ fn range_generation_is_size_aware_and_biased() {
     // At size 50 the active upper bound is about 50.
     let mut max_at_50 = 0;
     for word in 0..200u64 {
-        max_at_50 = max_at_50.max(g.sample(50, Seed::from_word(word)).unwrap());
+        max_at_50 = max_at_50.max(
+            g.sample(50, Seed::from_word(word))
+                .expect("expected property test value"),
+        );
     }
     assert!(max_at_50 <= 51);
     assert!(max_at_50 > 0);
 
     let exp = r#gen::i32(range::exponential(0, 1_000_000));
     let at_small = (0..100u64)
-        .map(|word| exp.sample(20, Seed::from_word(word)).unwrap())
+        .map(|word| {
+            exp.sample(20, Seed::from_word(word))
+                .expect("expected property test value")
+        })
         .max()
-        .unwrap();
+        .expect("expected property test value");
     let at_full = (0..100u64)
-        .map(|word| exp.sample(100, Seed::from_word(word)).unwrap())
+        .map(|word| {
+            exp.sample(100, Seed::from_word(word))
+                .expect("expected property test value")
+        })
         .max()
-        .unwrap();
+        .expect("expected property test value");
     assert!(at_small < at_full / 10);
 }
 
@@ -530,7 +638,11 @@ fn choice_and_frequency_select_among_generators() {
     ]);
     let mut seen = BTreeSet::new();
     for word in 0..100u64 {
-        seen.insert(choices.sample(0, Seed::from_word(word)).unwrap());
+        seen.insert(
+            choices
+                .sample(0, Seed::from_word(word))
+                .expect("expected property test value"),
+        );
     }
     assert_eq!(seen.into_iter().collect::<Vec<_>>(), vec![1, 2, 3]);
 
@@ -550,7 +662,9 @@ fn recursive_generator_terminates_and_generates() {
     });
     let mut saw_nonzero = false;
     for word in 0..30u64 {
-        let value = rec.sample(20, Seed::from_word(word)).unwrap();
+        let value = rec
+            .sample(20, Seed::from_word(word))
+            .expect("expected property test value");
         assert!((0..=10).contains(&value));
         if value > 0 {
             saw_nonzero = true;
@@ -591,8 +705,15 @@ fn tree_render_shows_shrinks_for_tests() {
         let x = maxwell_prop::for_all!(gen::i32(range::linear(0, 20)));
         assert!(*x < 5);
     };
-    let failure = prop.check_with(quiet(100)).unwrap_err();
-    assert_eq!(failure.counterexample().unwrap(), &["5".to_string()]);
+    let failure = prop
+        .check_with(quiet(100))
+        .expect_err("expected property test error");
+    assert_eq!(
+        failure
+            .counterexample()
+            .expect("expected property test value"),
+        &["5".to_string()]
+    );
     let tree: Tree<i32> = Tree::new(5, vec![Tree::singleton(0)]);
     let rendered = tree.render();
     assert!(rendered.contains('5'));
@@ -616,11 +737,13 @@ fn property_from_result_and_map_combinators() {
     let prop = Property::from_result(Ok::<i32, Failure>(4))
         .map(|x| x * 2)
         .and_then(|x: &i32| Property::assert(*x == 8, "mapped value"));
-    prop.check_with(quiet(1)).unwrap();
+    prop.check_with(quiet(1))
+        .expect("expected property test value");
 
     let prop = r#gen::i32(range::linear(0, 100))
         .for_all()
         .map(|x: &i32| *x * 2)
         .and_then(|x: &i32| Property::assert(*x % 2 == 0, "even after map"));
-    prop.check_with(quiet(20)).unwrap();
+    prop.check_with(quiet(20))
+        .expect("expected property test value");
 }

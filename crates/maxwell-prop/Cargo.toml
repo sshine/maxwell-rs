@@ -14,3 +14,6 @@ derive = ["validity"]
 maxwell-core = { path = "../maxwell-core" }
 maxwell-prop-macros = { path = "../maxwell-prop-macros" }
 maxwell-prop-derive = { path = "../maxwell-prop-derive", optional = true }
+
+[lints]
+workspace = true

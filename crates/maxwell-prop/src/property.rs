@@ -277,7 +277,7 @@ impl<T: Debug + 'static> Gen<T> {
     ///         let twice = reverse(&reverse(xs));
     ///         Property::assert(twice == *xs, "reverse is an involution")
     ///     });
-    /// prop.check().unwrap();
+    /// prop.check().expect("expected value");
     /// ```
     pub fn for_all(self) -> Property<T> {
         let generator = self;

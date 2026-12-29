@@ -994,7 +994,7 @@ mod tests {
                 "maxwell-golden-test-{label}-{}-{nanos}-{id}",
                 process::id()
             ));
-            fs::create_dir_all(&path).unwrap();
+            fs::create_dir_all(&path).expect("golden test setup");
             Self { path }
         }
 
@@ -1057,12 +1057,12 @@ mod tests {
     fn matching_text_reports_match_and_writes_no_candidate() {
         let dir = TempDir::new("match-text");
         let golden = dir.join("golden.txt");
-        fs::write(&golden, "hello\nworld\n").unwrap();
+        fs::write(&golden, "hello\nworld\n").expect("golden test setup");
 
         let report = Golden::new(&golden)
             .mode(Mode::Compare)
             .assert_text("hello\nworld\n")
-            .unwrap();
+            .expect("golden test setup");
         assert_eq!(report.status, Status::Match);
         assert_eq!(report.path, golden);
         assert!(report.candidate.is_none());
@@ -1073,18 +1073,18 @@ mod tests {
     fn matching_bytes_reports_match() {
         let dir = TempDir::new("match-bytes");
         let golden = dir.join("golden.bin");
-        fs::write(&golden, [0u8, 1, 2, 255]).unwrap();
+        fs::write(&golden, [0u8, 1, 2, 255]).expect("golden test setup");
 
         let report = Golden::new(&golden)
             .mode(Mode::Compare)
             .assert_bytes([0u8, 1, 2, 255])
-            .unwrap();
+            .expect("golden test setup");
         assert_eq!(report.status, Status::Match);
 
         let report = Golden::new(&golden)
             .mode(Mode::Compare)
             .assert([0u8, 1, 2, 255])
-            .unwrap();
+            .expect("golden test setup");
         assert_eq!(report.status, Status::Match);
     }
 
@@ -1093,20 +1093,26 @@ mod tests {
         let dir = TempDir::new("mismatch-text");
         let golden = dir.join("golden.txt");
         let original = "line one\nline two\nline three\nline four\nline five\n";
-        fs::write(&golden, original).unwrap();
+        fs::write(&golden, original).expect("golden test setup");
 
         let actual = "line one\nline two changed\nline three\nline four\nline five\nline six\n";
         let failure = Golden::new(&golden)
             .mode(Mode::Compare)
             .assert_text(actual)
-            .unwrap_err();
+            .expect_err("expected golden failure");
 
         assert_eq!(failure.path(), golden);
         let candidate = dir.join("golden.txt.new");
         assert_eq!(failure.candidate(), Some(candidate.as_path()));
         assert!(candidate.exists());
-        assert_eq!(fs::read_to_string(&candidate).unwrap(), actual);
-        assert_eq!(fs::read_to_string(&golden).unwrap(), original);
+        assert_eq!(
+            fs::read_to_string(&candidate).expect("golden test setup"),
+            actual
+        );
+        assert_eq!(
+            fs::read_to_string(&golden).expect("golden test setup"),
+            original
+        );
 
         let diff = failure.diff().expect("text failure has diff");
         assert!(diff.contains("--- "), "{diff}");
@@ -1127,27 +1133,30 @@ mod tests {
     fn custom_actual_suffix_is_used_for_candidates() {
         let dir = TempDir::new("suffix");
         let golden = dir.join("golden.txt");
-        fs::write(&golden, "old").unwrap();
+        fs::write(&golden, "old").expect("golden test setup");
 
         let failure = Golden::new(&golden)
             .mode(Mode::Compare)
             .actual_suffix(".actual")
             .assert_text("new")
-            .unwrap_err();
+            .expect_err("expected golden failure");
         let candidate = dir.join("golden.txt.actual");
         assert_eq!(failure.candidate(), Some(candidate.as_path()));
-        assert_eq!(fs::read_to_string(&candidate).unwrap(), "new");
+        assert_eq!(
+            fs::read_to_string(&candidate).expect("golden test setup"),
+            "new"
+        );
 
         let failure = Golden::new(&golden)
             .mode(Mode::Compare)
             .actual_suffix("candidate")
             .assert_text("new")
-            .unwrap_err();
+            .expect_err("expected golden failure");
         assert!(dir.join("golden.txt.candidate").exists());
         assert!(
             failure
                 .candidate()
-                .unwrap()
+                .expect("golden test setup")
                 .ends_with("golden.txt.candidate")
         );
     }
@@ -1160,7 +1169,7 @@ mod tests {
         let failure = Golden::new(&golden)
             .mode(Mode::Compare)
             .assert_text("actual")
-            .unwrap_err();
+            .expect_err("expected golden failure");
 
         assert_eq!(failure.path(), golden);
         assert_eq!(failure.candidate(), None);
@@ -1180,11 +1189,14 @@ mod tests {
         let report = Golden::new(&golden)
             .mode(Mode::Accept)
             .assert_text("created\n")
-            .unwrap();
+            .expect("golden test setup");
 
         assert_eq!(report.status, Status::Created);
         assert_eq!(report.path, golden);
-        assert_eq!(fs::read_to_string(&golden).unwrap(), "created\n");
+        assert_eq!(
+            fs::read_to_string(&golden).expect("golden test setup"),
+            "created\n"
+        );
         assert!(!Golden::new(&golden).candidate_path().exists());
     }
 
@@ -1193,16 +1205,19 @@ mod tests {
         let dir = TempDir::new("accept-update");
         let golden = dir.join("golden.txt");
         let candidate = dir.join("golden.txt.new");
-        fs::write(&golden, "old").unwrap();
-        fs::write(&candidate, "stale candidate").unwrap();
+        fs::write(&golden, "old").expect("golden test setup");
+        fs::write(&candidate, "stale candidate").expect("golden test setup");
 
         let report = Golden::new(&golden)
             .mode(Mode::Accept)
             .assert_text("new")
-            .unwrap();
+            .expect("golden test setup");
 
         assert_eq!(report.status, Status::Updated);
-        assert_eq!(fs::read_to_string(&golden).unwrap(), "new");
+        assert_eq!(
+            fs::read_to_string(&golden).expect("golden test setup"),
+            "new"
+        );
         assert!(!candidate.exists());
     }
 
@@ -1211,13 +1226,13 @@ mod tests {
         let dir = TempDir::new("accept-match");
         let golden = dir.join("golden.txt");
         let candidate = dir.join("golden.txt.new");
-        fs::write(&golden, "same").unwrap();
-        fs::write(&candidate, "stale").unwrap();
+        fs::write(&golden, "same").expect("golden test setup");
+        fs::write(&candidate, "stale").expect("golden test setup");
 
         let report = Golden::new(&golden)
             .mode(Mode::Accept)
             .assert_text("same")
-            .unwrap();
+            .expect("golden test setup");
         assert_eq!(report.status, Status::Match);
         assert!(!candidate.exists());
     }
@@ -1226,22 +1241,25 @@ mod tests {
     fn read_only_mode_never_writes_candidates_or_goldens() {
         let dir = TempDir::new("read-only");
         let golden = dir.join("golden.txt");
-        fs::write(&golden, "old").unwrap();
+        fs::write(&golden, "old").expect("golden test setup");
 
         let failure = Golden::new(&golden)
             .mode(Mode::ReadOnly)
             .assert_text("new")
-            .unwrap_err();
+            .expect_err("expected golden failure");
         assert_eq!(failure.candidate(), None);
         assert!(!dir.join("golden.txt.new").exists());
-        assert_eq!(fs::read_to_string(&golden).unwrap(), "old");
+        assert_eq!(
+            fs::read_to_string(&golden).expect("golden test setup"),
+            "old"
+        );
         assert!(failure.to_string().contains("read-only mode"));
 
         let missing = dir.join("missing.txt");
         let failure = Golden::new(&missing)
             .mode(Mode::ReadOnly)
             .assert_text("new")
-            .unwrap_err();
+            .expect_err("expected golden failure");
         assert!(!missing.exists());
         assert!(failure.to_string().contains("read-only mode"));
     }
@@ -1251,14 +1269,14 @@ mod tests {
         let dir = TempDir::new("bytes-diff");
         let golden = dir.join("golden.bin");
         let expected: Vec<u8> = (0..64u8).collect();
-        fs::write(&golden, &expected).unwrap();
+        fs::write(&golden, &expected).expect("golden test setup");
 
         let mut actual = expected.clone();
         actual[37] = 0xff;
         let failure = Golden::new(&golden)
             .mode(Mode::Compare)
             .assert_bytes(&actual)
-            .unwrap_err();
+            .expect_err("expected golden failure");
 
         let diff = failure.diff().expect("byte failure has diff");
         assert!(diff.contains("first difference at byte 37"), "{diff}");
@@ -1270,15 +1288,15 @@ mod tests {
 
         let candidate = dir.join("golden.bin.new");
         assert_eq!(failure.candidate(), Some(candidate.as_path()));
-        assert_eq!(fs::read(&candidate).unwrap(), actual);
-        assert_eq!(fs::read(&golden).unwrap(), expected);
+        assert_eq!(fs::read(&candidate).expect("golden test setup"), actual);
+        assert_eq!(fs::read(&golden).expect("golden test setup"), expected);
 
         // Length differences are also reported at the first missing offset.
         let failure = Golden::new(&golden)
             .mode(Mode::Compare)
             .assert_bytes(&expected[..10])
-            .unwrap_err();
-        let diff = failure.diff().unwrap();
+            .expect_err("expected golden failure");
+        let diff = failure.diff().expect("golden test setup");
         assert!(
             diff.contains("expected 64 bytes, actual 10 bytes"),
             "{diff}"
@@ -1290,14 +1308,14 @@ mod tests {
     fn normalizer_is_opt_in_and_applied_to_both_sides() {
         let dir = TempDir::new("normalize");
         let golden = dir.join("golden.txt");
-        fs::write(&golden, "alpha\r\nbeta\r\n").unwrap();
+        fs::write(&golden, "alpha\r\nbeta\r\n").expect("golden test setup");
 
         // Without normalization CRLF is not silently changed.
         let failure = Golden::new(&golden)
             .mode(Mode::Compare)
             .assert_text("alpha\nbeta\n")
-            .unwrap_err();
-        let diff = failure.diff().unwrap();
+            .expect_err("expected golden failure");
+        let diff = failure.diff().expect("golden test setup");
         assert!(diff.contains("-alpha\\r"), "{diff}");
         assert!(diff.contains("+alpha"), "{diff}");
 
@@ -1306,7 +1324,7 @@ mod tests {
             .mode(Mode::Compare)
             .normalize_text(normalize_crlf)
             .assert_text("alpha\nbeta\n")
-            .unwrap();
+            .expect("golden test setup");
         assert_eq!(report.status, Status::Match);
 
         // A custom normalizer runs on the expected file too.
@@ -1314,7 +1332,7 @@ mod tests {
             .mode(Mode::Compare)
             .normalize_text(|text| text.to_uppercase().replace('\r', ""))
             .assert_text("ALPHA\nBETA\n")
-            .unwrap();
+            .expect("golden test setup");
         assert_eq!(report.status, Status::Match);
 
         // Accept mode stores the normalized actual output.
@@ -1323,21 +1341,24 @@ mod tests {
             .mode(Mode::Accept)
             .normalize_text(normalize_crlf)
             .assert_text("x\r\ny\r\n")
-            .unwrap();
-        assert_eq!(fs::read_to_string(&created).unwrap(), "x\ny\n");
+            .expect("golden test setup");
+        assert_eq!(
+            fs::read_to_string(&created).expect("golden test setup"),
+            "x\ny\n"
+        );
     }
 
     #[test]
     fn missing_trailing_newline_diff_is_visible() {
         let dir = TempDir::new("newline");
         let golden = dir.join("golden.txt");
-        fs::write(&golden, "same").unwrap();
+        fs::write(&golden, "same").expect("golden test setup");
 
         let failure = Golden::new(&golden)
             .mode(Mode::Compare)
             .assert_text("same\n")
-            .unwrap_err();
-        let diff = failure.diff().unwrap();
+            .expect_err("expected golden failure");
+        let diff = failure.diff().expect("golden test setup");
         assert!(diff.contains("\\ No newline at end of file"), "{diff}");
         assert!(diff.contains("-same"), "{diff}");
         assert!(diff.contains("+same"), "{diff}");
@@ -1347,28 +1368,36 @@ mod tests {
     fn byte_comparison_does_not_apply_text_normalizer() {
         let dir = TempDir::new("bytes-ignore-normalizer");
         let golden = dir.join("golden.bin");
-        fs::write(&golden, "a\r\nb\r\n").unwrap();
+        fs::write(&golden, "a\r\nb\r\n").expect("golden test setup");
 
         let failure = Golden::new(&golden)
             .mode(Mode::Compare)
             .normalize_text(normalize_crlf)
             .assert_bytes("a\nb\n")
-            .unwrap_err();
-        assert!(failure.diff().unwrap().contains("first difference"));
+            .expect_err("expected golden failure");
+        assert!(
+            failure
+                .diff()
+                .expect("golden test setup")
+                .contains("first difference")
+        );
     }
 
     #[test]
     fn relative_paths_resolve_against_cargo_manifest_dir() {
         let dir = TempDir::new("path-resolution");
-        let _env = EnvGuard::set("CARGO_MANIFEST_DIR", dir.path.to_str().unwrap());
+        let _env = EnvGuard::set(
+            "CARGO_MANIFEST_DIR",
+            dir.path.to_str().expect("golden test setup"),
+        );
         let nested = dir.join("fixtures").join("golden.txt");
-        fs::create_dir_all(nested.parent().unwrap()).unwrap();
-        fs::write(&nested, "resolved\n").unwrap();
+        fs::create_dir_all(nested.parent().expect("golden test setup")).expect("golden test setup");
+        fs::write(&nested, "resolved\n").expect("golden test setup");
 
         let report = Golden::new("fixtures/./sub/../golden.txt")
             .mode(Mode::ReadOnly)
             .assert_text("resolved\n")
-            .unwrap();
+            .expect("golden test setup");
         assert_eq!(report.status, Status::Match);
         assert_eq!(report.path, nested);
 
@@ -1377,14 +1406,14 @@ mod tests {
         let report = Golden::new(&absolute)
             .mode(Mode::ReadOnly)
             .assert_text("resolved\n")
-            .unwrap();
+            .expect("golden test setup");
         assert_eq!(report.path, nested);
     }
 
     #[test]
     fn relative_path_falls_back_to_current_dir_when_env_absent() {
         let _env = EnvGuard::remove("CARGO_MANIFEST_DIR");
-        let cwd = env::current_dir().unwrap();
+        let cwd = env::current_dir().expect("golden test setup");
         let golden = Golden::new("some/relative/file.txt");
         assert_eq!(
             golden.path(),
@@ -1400,23 +1429,29 @@ mod tests {
         {
             let _env = EnvGuard::set(ACCEPT_ENV, "YeS");
             assert!(accept_enabled());
-            assert_text(&golden, "accepted\n").unwrap();
-            assert_eq!(fs::read_to_string(&golden).unwrap(), "accepted\n");
+            assert_text(&golden, "accepted\n").expect("golden test setup");
+            assert_eq!(
+                fs::read_to_string(&golden).expect("golden test setup"),
+                "accepted\n"
+            );
             assert!(Golden::new(&golden).effective_mode() == Mode::Accept);
         }
 
         {
             let _env = EnvGuard::set(ACCEPT_ENV, "0");
             assert!(!accept_enabled());
-            assert_text(&golden, "accepted\n").unwrap();
+            assert_text(&golden, "accepted\n").expect("golden test setup");
         }
 
         {
             let _env = EnvGuard::set(ACCEPT_ENV, "off");
-            let failure = assert_text(&golden, "different\n").unwrap_err();
+            let failure = assert_text(&golden, "different\n").expect_err("expected golden failure");
             assert!(failure.candidate().is_some());
             assert!(failure.to_string().contains(ACCEPT_ENV));
-            assert_eq!(fs::read_to_string(&golden).unwrap(), "accepted\n");
+            assert_eq!(
+                fs::read_to_string(&golden).expect("golden test setup"),
+                "accepted\n"
+            );
         }
     }
 
@@ -1434,11 +1469,11 @@ mod tests {
     fn top_level_assert_bytes_matches_and_fails() {
         let dir = TempDir::new("top-level-bytes");
         let golden = dir.join("golden.bin");
-        fs::write(&golden, [1u8, 2, 3]).unwrap();
+        fs::write(&golden, [1u8, 2, 3]).expect("golden test setup");
 
         let env = EnvGuard::set(ACCEPT_ENV, "0");
-        assert_bytes(&golden, [1u8, 2, 3]).unwrap();
-        let failure = assert_bytes(&golden, [1u8, 9, 3]).unwrap_err();
+        assert_bytes(&golden, [1u8, 2, 3]).expect("golden test setup");
+        let failure = assert_bytes(&golden, [1u8, 9, 3]).expect_err("expected golden failure");
         assert!(failure.candidate().is_some());
         drop(env);
     }
@@ -1446,8 +1481,11 @@ mod tests {
     #[test]
     fn workspace_path_normalizer_replaces_manifest_dir() {
         let dir = TempDir::new("workspace-paths");
-        let _env = EnvGuard::set("CARGO_MANIFEST_DIR", dir.path.to_str().unwrap());
-        let manifest = dir.path.to_str().unwrap();
+        let _env = EnvGuard::set(
+            "CARGO_MANIFEST_DIR",
+            dir.path.to_str().expect("golden test setup"),
+        );
+        let manifest = dir.path.to_str().expect("golden test setup");
         let input = format!("file: {manifest}/src/lib.rs");
         assert_eq!(
             normalize_workspace_paths(&input),
@@ -1468,18 +1506,21 @@ mod tests {
                 let report = Golden::new(&path)
                     .mode(Mode::Accept)
                     .assert_text(&expected)
-                    .unwrap();
+                    .expect("golden test setup");
                 assert_eq!(report.status, Status::Created);
-                assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+                assert_eq!(
+                    fs::read_to_string(&path).expect("golden test setup"),
+                    expected
+                );
             }));
         }
         for handle in handles {
-            handle.join().unwrap();
+            handle.join().expect("golden test setup");
         }
         // No temp files left behind.
         let leftovers: Vec<_> = fs::read_dir(&dir.path)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name())
+            .expect("golden test setup")
+            .map(|entry| entry.expect("golden test setup").file_name())
             .filter(|name| name.to_string_lossy().contains(".tmp-"))
             .collect();
         assert!(leftovers.is_empty(), "leftover temp files: {leftovers:?}");

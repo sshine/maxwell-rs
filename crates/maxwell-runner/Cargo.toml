@@ -10,3 +10,6 @@ maxwell-core = { path = "../maxwell-core" }
 maxwell-libtest = { path = "../maxwell-libtest" }
 serde.workspace = true
 serde_json.workspace = true
+
+[lints]
+workspace = true

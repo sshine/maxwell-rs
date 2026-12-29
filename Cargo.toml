@@ -23,6 +23,12 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.85"
 
+[workspace.lints.clippy]
+# Clippy spells this lint `expect_used`. `.expect()` is allowed; `.unwrap()`
+# is denied everywhere, including tests.
+expect_used = "allow"
+unwrap_used = "deny"
+
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

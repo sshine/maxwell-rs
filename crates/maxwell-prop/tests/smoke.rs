@@ -15,7 +15,7 @@ fn macro_desired_experience() {
     };
     prop.named("reverse twice")
         .check_with(Config::new().with_quiet(true))
-        .unwrap();
+        .expect("expected property test value");
 }
 
 #[test]
@@ -27,7 +27,7 @@ fn bare_prop_assertions() {
         prop_assert!(x.to_string().parse::<i32>().is_ok());
     };
     prop.check_with(Config::new().with_quiet(true).with_tests(20))
-        .unwrap();
+        .expect("expected property test value");
 }
 
 #[test]
@@ -39,7 +39,7 @@ fn explicit_combinators() {
             Property::assert(*x + neg == 0, "x + -x == 0")
         });
     prop.check_with(Config::new().with_quiet(true).with_tests(20))
-        .unwrap();
+        .expect("expected property test value");
 }
 
 #[test]
@@ -47,5 +47,5 @@ fn for_all_macro_standalone() {
     let prop = maxwell_prop::for_all!(gen::bool())
         .and_then(|b: &bool| Property::assert(*b || !*b, "b or not b"));
     prop.check_with(Config::new().with_quiet(true).with_tests(10))
-        .unwrap();
+        .expect("expected property test value");
 }

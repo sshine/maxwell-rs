@@ -2,6 +2,8 @@
 //! libtest. `[lib] harness = false` plus a `#[cfg(test)]` entry point replaces
 //! the generated libtest main while keeping `#[cfg(test)] mod tests` intact.
 
+#![allow(clippy::result_large_err)]
+
 /// Reverse a slice.
 pub fn reverse<T: Clone>(items: &[T]) -> Vec<T> {
     items.iter().rev().cloned().collect()
@@ -63,7 +65,7 @@ mod tests {
                 range::linear(0usize, 30),
                 gen::i8(range::linear(0, i8::MAX)),
             ));
-            let twice = reverse(&reverse(&xs));
+            let twice = reverse(&reverse(xs));
             maxwell::prop::assert_eq!(twice, *xs);
         }
         .named("reverse twice")

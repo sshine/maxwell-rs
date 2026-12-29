@@ -7,3 +7,6 @@ rust-version.workspace = true
 
 [dependencies]
 maxwell-core = { path = "../maxwell-core" }
+
+[lints]
+workspace = true

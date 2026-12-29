@@ -89,7 +89,7 @@ fn counter_state_machine_passes() {
     let prop = machine.property(range::linear(0usize, 20), CounterSystem::default);
     prop.named("counter")
         .check_with(Config::new().with_quiet(true).with_tests(50))
-        .unwrap();
+        .expect("expected property test value");
 }
 
 #[test]
@@ -104,14 +104,22 @@ fn counter_state_machine_shrinks_to_valid_minimal_sequence() {
                 .with_tests(50)
                 .with_max_shrinks(2000),
         )
-        .unwrap_err();
-    let trace = failure.counterexample().unwrap();
+        .expect_err("expected property test error");
+    let trace = failure
+        .counterexample()
+        .expect("expected property test value");
     assert_eq!(trace.len(), 1, "state machine generates one sequence value");
     // The smallest valid failing sequence needs an Inc before the buggy Dec;
     // sequences like [Dec(1)] are rejected by replaying preconditions.
     assert_eq!(trace[0], "[Inc(1), Dec(1)]");
     assert!(failure.message().contains("state machine step"));
-    assert!(failure.report().unwrap().test_name == "buggy counter");
+    assert!(
+        failure
+            .report()
+            .expect("expected property test value")
+            .test_name
+            == "buggy counter"
+    );
 }
 
 #[test]
@@ -140,7 +148,7 @@ fn prop_failure(machine: &CounterMachine) -> maxwell_prop::Failure {
                 .with_tests(20)
                 .with_seed(maxwell_prop::Seed::from_word(77)),
         )
-        .unwrap_err()
+        .expect_err("expected property test error")
 }
 
 #[test]
@@ -178,6 +186,11 @@ fn state_machine_with_explicit_phase_test() {
     let prop = ReadOnly.property(range::linear(0usize, 5), System::default);
     let failure = prop
         .check_with(Config::new().with_quiet(true).with_tests(10))
-        .unwrap_err();
-    assert_eq!(failure.counterexample().unwrap(), &["[()]".to_string()]);
+        .expect_err("expected property test error");
+    assert_eq!(
+        failure
+            .counterexample()
+            .expect("expected property test value"),
+        &["[()]".to_string()]
+    );
 }

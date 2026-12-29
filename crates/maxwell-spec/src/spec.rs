@@ -215,7 +215,7 @@ impl Spec {
     ///         assert!(stack.is_empty());
     ///     });
     /// });
-    /// spec.check().unwrap();
+    /// spec.check().expect("expected value");
     /// ```
     pub fn describe<F>(description: impl Into<String>, f: F) -> Self
     where
@@ -246,7 +246,7 @@ impl Spec {
     ///         assert!(stack.0.is_empty());
     ///     });
     /// });
-    /// spec.check().unwrap();
+    /// spec.check().expect("expected value");
     /// ```
     pub fn describe_with<C, F>(description: impl Into<String>, setup: fn() -> C, f: F) -> Self
     where
@@ -297,7 +297,7 @@ where
 /// let spec = group(|s| {
 ///     s.it("starts at zero", || assert_eq!(0, 0));
 /// });
-/// spec.check().unwrap();
+/// spec.check().expect("expected value");
 /// ```
 pub fn group<F>(f: F) -> Spec
 where
@@ -368,7 +368,7 @@ impl SpecBuilder {
         F: FnOnce() -> R + 'static,
         R: IntoExampleResult + 'static,
     {
-        let meta = ExampleMeta::new(name, &Location::caller());
+        let meta = ExampleMeta::new(name, Location::caller());
         self.items
             .push(Item::Example(Example::from_body(meta, move || {
                 body().into_example_result()
@@ -451,7 +451,7 @@ impl<C: 'static> SpecWith<C> {
         F: FnOnce(&mut C) -> R + 'static,
         R: IntoExampleResult + 'static,
     {
-        let meta = ExampleMeta::new(name, &Location::caller());
+        let meta = ExampleMeta::new(name, Location::caller());
         self.items.push(WithItem::Example(Example::from_typed(
             meta,
             self.setup,

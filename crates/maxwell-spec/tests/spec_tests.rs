@@ -5,7 +5,10 @@ use std::sync::Mutex;
 fn render(spec: Spec) -> (String, Result<(), maxwell_spec::SpecFailure>) {
     let mut output = Vec::new();
     let result = spec.check_to(&mut output);
-    (String::from_utf8(output).unwrap(), result)
+    (
+        String::from_utf8(output).expect("expected spec test value"),
+        result,
+    )
 }
 
 #[test]
@@ -34,7 +37,7 @@ fn describe_and_it_are_ordinary_function_calls() {
 #[test]
 fn fixture_is_fresh_per_example_and_teardown_runs_in_order() {
     static EVENTS: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
-    EVENTS.lock().unwrap().clear();
+    EVENTS.lock().expect("expected spec test value").clear();
 
     struct Stack {
         values: Vec<i32>,
@@ -42,19 +45,28 @@ fn fixture_is_fresh_per_example_and_teardown_runs_in_order() {
 
     impl Stack {
         fn setup() -> Self {
-            EVENTS.lock().unwrap().push("setup");
+            EVENTS
+                .lock()
+                .expect("expected spec test value")
+                .push("setup");
             Self { values: Vec::new() }
         }
     }
 
     impl Drop for Stack {
         fn drop(&mut self) {
-            EVENTS.lock().unwrap().push("drop");
+            EVENTS
+                .lock()
+                .expect("expected spec test value")
+                .push("drop");
         }
     }
 
     fn after(stack: &mut Stack) {
-        EVENTS.lock().unwrap().push("after");
+        EVENTS
+            .lock()
+            .expect("expected spec test value")
+            .push("after");
         assert!(
             stack.values.len() <= 1,
             "fixture was leaked between examples"
@@ -64,12 +76,18 @@ fn fixture_is_fresh_per_example_and_teardown_runs_in_order() {
     let spec = describe_with("Stack", Stack::setup, |stack| {
         stack.after_each(after);
         stack.it("starts empty", |stack| {
-            EVENTS.lock().unwrap().push("first");
+            EVENTS
+                .lock()
+                .expect("expected spec test value")
+                .push("first");
             assert!(stack.values.is_empty());
             stack.values.push(1);
         });
         stack.it("is fresh again", |stack| {
-            EVENTS.lock().unwrap().push("second");
+            EVENTS
+                .lock()
+                .expect("expected spec test value")
+                .push("second");
             assert!(stack.values.is_empty());
         });
     });
@@ -77,7 +95,7 @@ fn fixture_is_fresh_per_example_and_teardown_runs_in_order() {
     let (output, result) = render(spec);
     assert!(result.is_ok(), "{output}");
     assert_eq!(
-        *EVENTS.lock().unwrap(),
+        *EVENTS.lock().expect("expected spec test value"),
         vec![
             "setup", "first", "after", "drop", "setup", "second", "after", "drop"
         ]
@@ -125,13 +143,13 @@ fn nested_describe_shares_fixture_and_describe_with_replaces_it() {
 #[test]
 fn ignore_takes_a_reason_and_keeps_the_body_unexecuted() {
     static RUNS: Mutex<usize> = Mutex::new(0);
-    *RUNS.lock().unwrap() = 0;
+    *RUNS.lock().expect("expected spec test value") = 0;
 
     let make_spec = || {
         describe("feature", |feature| {
             feature
                 .it("will be fixed later", || {
-                    *RUNS.lock().unwrap() += 1;
+                    *RUNS.lock().expect("expected spec test value") += 1;
                 })
                 .ignore("bug #42: parser does not recover yet");
         })
@@ -141,8 +159,8 @@ fn ignore_takes_a_reason_and_keeps_the_body_unexecuted() {
     let mut output = Vec::new();
     let result = make_spec().check_to(&mut output);
     assert!(result.is_ok());
-    let output = String::from_utf8(output).unwrap();
-    assert_eq!(*RUNS.lock().unwrap(), 0);
+    let output = String::from_utf8(output).expect("expected spec test value");
+    assert_eq!(*RUNS.lock().expect("expected spec test value"), 0);
     assert!(output.contains("crate::feature::tests"));
     assert!(output.contains("ignored: bug #42: parser does not recover yet"));
     assert!(output.contains("1 examples: 0 passed, 0 failed, 1 ignored"));
@@ -160,9 +178,11 @@ fn ignore_takes_a_reason_and_keeps_the_body_unexecuted() {
 
     // A harness invocation for an ignored leaf reports Skipped without
     // running its body.
-    let report = spec.run_harness(&infos[0].id, "fallback").unwrap();
+    let report = spec
+        .run_harness(&infos[0].id, "fallback")
+        .expect("expected spec test value");
     assert_eq!(report.status, Status::Skipped);
-    assert_eq!(*RUNS.lock().unwrap(), 0);
+    assert_eq!(*RUNS.lock().expect("expected spec test value"), 0);
 }
 
 #[test]
@@ -178,7 +198,7 @@ fn panics_and_result_errors_are_reported_with_context() {
 
     let (output, result) = render(spec);
     assert!(result.is_err());
-    let error = result.unwrap_err();
+    let error = result.expect_err("expected spec test error");
     assert_eq!(error.counts().failed, 2);
     assert_eq!(error.failures().len(), 2);
     assert!(output.contains("✗ panics"));
@@ -226,7 +246,7 @@ fn harness_projection_lists_one_leaf_per_example_and_runs_by_id() {
 
     let report = make_spec()
         .run_harness("demo::stack::tests::Stack::pushing::pushes", "fallback")
-        .unwrap();
+        .expect("expected spec test value");
     assert_eq!(report.status, Status::Passed);
     assert_eq!(report.name, "Stack > pushing > pushes");
     assert!(
@@ -257,6 +277,10 @@ fn group_helpers_make_an_unnamed_root_for_attribute_suites() {
 #[test]
 fn empty_spec_is_an_error() {
     let (output, result) = render(Spec::suite());
-    assert!(result.unwrap_err().is_empty_spec());
+    assert!(
+        result
+            .expect_err("expected spec test error")
+            .is_empty_spec()
+    );
     assert!(output.contains("0 examples"));
 }
