@@ -239,13 +239,10 @@ fn run_libtest_compatible(args: &[String]) -> i32 {
     let selected: Vec<TestInfo> = tests
         .into_iter()
         .filter(|test| {
-            if test.ignored {
-                if include_ignored {
-                    // included below
-                } else if !ignored {
-                    return false;
-                }
-            } else if ignored {
+            // Default: non-ignored tests run and ignored ones are reported as
+            // ignored. `--ignored`: only ignored tests are selected and run.
+            // `--include-ignored`: everything is selected and run.
+            if ignored && !include_ignored && !test.ignored {
                 return false;
             }
             filters.is_empty()
@@ -269,8 +266,13 @@ fn run_libtest_compatible(args: &[String]) -> i32 {
     let mut skipped = 0usize;
     println!("running {} tests", selected.len());
     for test in selected {
-        if test.ignored && !include_ignored {
-            println!("test {} ... ignored", test.id);
+        if test.ignored && !ignored && !include_ignored {
+            match &test.ignore_reason {
+                Some(reason) if !reason.is_empty() => {
+                    println!("test {} ... ignored, {reason}", test.id)
+                }
+                _ => println!("test {} ... ignored", test.id),
+            }
             skipped += 1;
             continue;
         }

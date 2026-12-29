@@ -45,7 +45,7 @@ pub mod prelude {
 #[doc(hidden)]
 pub mod __private {
     pub use linkme;
-    pub use maxwell_core::{RunReport, TestInfo};
+    pub use maxwell_core::{RunReport, Status, TestInfo};
     pub use maxwell_harness::{
         REGISTRATIONS, Registration, IntoTestResult, into_test_result, pass, run_case,
         run_function,

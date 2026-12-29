@@ -163,13 +163,16 @@ pub fn test(args: TokenStream, item: TokenStream) -> TokenStream {
             if id != own_id {
                 return ::core::option::Option::None;
             }
-            let report = ::maxwell::__private::run_case(
+            let mut report = ::maxwell::__private::run_case(
                 &own_id,
                 #module_path,
                 #should_panic,
                 #expected_panic,
                 move || { #call },
             );
+            if report.status == ::maxwell::__private::Status::Failed {
+                report.message.push_str(&::std::format!("\n  at {}:{}", #file, #line));
+            }
             ::core::option::Option::Some(report)
         }
 
