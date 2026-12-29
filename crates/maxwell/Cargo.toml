@@ -1,0 +1,29 @@
+[package]
+name = "maxwell"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[test]]
+name = "native"
+path = "tests/native.rs"
+harness = false
+
+[features]
+default = ["macros", "prop", "golden", "spec"]
+macros = ["dep:maxwell-macros"]
+tokio = ["dep:tokio"]
+prop = ["dep:maxwell-prop"]
+golden = ["dep:maxwell-golden"]
+spec = ["dep:maxwell-spec"]
+
+[dependencies]
+maxwell-core = { path = "../maxwell-core" }
+maxwell-harness = { path = "../maxwell-harness" }
+maxwell-macros = { path = "../maxwell-macros", optional = true }
+maxwell-prop = { path = "../maxwell-prop", optional = true }
+maxwell-golden = { path = "../maxwell-golden", optional = true }
+maxwell-spec = { path = "../maxwell-spec", optional = true }
+linkme.workspace = true
+tokio = { version = "1", features = ["rt", "macros", "time"], optional = true }

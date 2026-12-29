@@ -1,0 +1,10 @@
+[package]
+name = "maxwell-spec"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+maxwell-core = { path = "../maxwell-core" }
+maxwell-harness = { path = "../maxwell-harness" }

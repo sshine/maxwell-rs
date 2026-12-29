@@ -1,0 +1,14 @@
+[package]
+name = "maxwell-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "cargo-maxwell"
+path = "src/main.rs"
+
+[dependencies]
+maxwell-core = { path = "../maxwell-core" }
+maxwell-runner = { path = "../maxwell-runner" }
