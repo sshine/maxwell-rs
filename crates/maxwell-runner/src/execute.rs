@@ -46,6 +46,7 @@ pub(crate) fn execute_attempt(case: &TestCase, options: &RunOptions) -> AttemptR
     }
 
     let mut command = Command::new(&case.binary.executable);
+    crate::discovery::configure_package_command(&mut command, &case.binary);
     if case.native {
         command
             .arg("--maxwell-run")

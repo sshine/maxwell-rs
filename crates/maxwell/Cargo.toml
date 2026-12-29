@@ -10,6 +10,11 @@ name = "native"
 path = "tests/native.rs"
 harness = false
 
+[[test]]
+name = "features"
+path = "tests/features.rs"
+harness = false
+
 [features]
 default = ["macros", "prop", "golden", "spec"]
 macros = ["dep:maxwell-macros"]

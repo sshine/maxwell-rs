@@ -14,6 +14,10 @@ pub struct TestBinary {
     pub target: String,
     pub executable: PathBuf,
     pub kind: Vec<String>,
+    /// Directory containing the owning package's Cargo.toml. Test processes
+    /// run here, like they do under `cargo test`, so relative paths in tests
+    /// (golden files in particular) resolve against the package being tested.
+    pub manifest_dir: Option<PathBuf>,
 }
 
 impl TestBinary {
@@ -167,6 +171,7 @@ fn parse_cargo_messages(stdout: &str) -> Vec<TestBinary> {
             target: target.name,
             executable: PathBuf::from(executable),
             kind: target.kind,
+            manifest_dir: message.manifest_path.and_then(|path| path.parent().map(Path::to_path_buf)),
         });
     }
     binaries
@@ -226,7 +231,7 @@ pub fn discover_suites(cargo: &CargoInvocation) -> Result<Vec<TestSuite>, Runner
 /// [`ListResponse`]. Anything else, including binaries that reject the flag,
 /// falls back to libtest's terse `--list --format terse`.
 pub fn list_suite(binary: &TestBinary) -> Result<TestSuite, RunnerError> {
-    let native_output = run_listing(&binary.executable, &["--maxwell-list"])?;
+    let native_output = run_listing(binary, &["--maxwell-list"])?;
     if native_output.status.success() {
         if let Ok(response) = serde_json::from_slice::<ListResponse>(&native_output.stdout) {
             if response.protocol == PROTOCOL_VERSION {
@@ -241,7 +246,7 @@ pub fn list_suite(binary: &TestBinary) -> Result<TestSuite, RunnerError> {
         }
     }
 
-    let legacy_output = run_listing(&binary.executable, &["--list", "--format", "terse"])?;
+    let legacy_output = run_listing(binary, &["--list", "--format", "terse"])?;
     if !legacy_output.status.success() {
         return Err(RunnerError::CommandFailed {
             command: format!("{} --list --format terse", binary.executable.display()),
@@ -259,16 +264,28 @@ pub fn list_suite(binary: &TestBinary) -> Result<TestSuite, RunnerError> {
     })
 }
 
-fn run_listing(executable: &Path, args: &[&str]) -> Result<Output, RunnerError> {
-    Command::new(executable)
-        .args(args)
-        .output()
-        .map_err(|error| {
-            RunnerError::io(
-                format!("listing tests with `{}`", executable.display()),
-                error,
-            )
-        })
+/// Configure a test-binary process with the working directory and manifest
+/// environment that `cargo test` would provide for its owning package.
+pub(crate) fn configure_package_command(
+    command: &mut Command,
+    binary: &TestBinary,
+) {
+    if let Some(dir) = &binary.manifest_dir {
+        command.current_dir(dir);
+        command.env("CARGO_MANIFEST_DIR", dir);
+    }
+}
+
+fn run_listing(binary: &TestBinary, args: &[&str]) -> Result<Output, RunnerError> {
+    let mut command = Command::new(&binary.executable);
+    command.args(args);
+    configure_package_command(&mut command, binary);
+    command.output().map_err(|error| {
+        RunnerError::io(
+            format!("listing tests with `{}`", binary.executable.display()),
+            error,
+        )
+    })
 }
 
 fn sort_tests(tests: &mut [TestInfo]) {

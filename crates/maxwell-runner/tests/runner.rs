@@ -77,6 +77,7 @@ fn binary(executable: &Path) -> TestBinary {
         target: "fixture".to_string(),
         executable: executable.to_path_buf(),
         kind: vec!["test".to_string()],
+        manifest_dir: None,
     }
 }
 
@@ -510,7 +511,7 @@ fn discovery_runs_the_configured_cargo_command_and_lists_its_artifacts() {
     let fixture = write_script(dir.path(), "fixture.sh", native_fixture_script());
     let body = format!(
         r#"#!/bin/sh
-printf '%s\n' '{{"reason":"compiler-artifact","package_id":"path+file:///work/demo#demo@0.1.0","manifest_path":"/work/demo/Cargo.toml","target":{{"name":"fixture","kind":["test"]}},"profile":{{"test":true}},"executable":"{}"}}'
+printf '%s\n' '{{"reason":"compiler-artifact","package_id":"path+file:///work/demo#demo@0.1.0","target":{{"name":"fixture","kind":["test"]}},"profile":{{"test":true}},"executable":"{}"}}'
 "#,
         fixture.display()
     );
